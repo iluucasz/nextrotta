@@ -1,6 +1,6 @@
 'use client';
 import { type CSSProperties, type ReactNode } from 'react';
-import { Battery, Check, FileText, Lightbulb, Lock, Send, Sparkles } from 'lucide-react';
+import { Battery, Bell, Car, Check, CheckCheck, FileText, Lightbulb, Lock, Search, Send, Sparkles } from 'lucide-react';
 import './news-art.css';
 import { Stage, useReplay } from './visuals';
 import { Click, Count, Pill, d } from './tour-scenes';
@@ -288,6 +288,110 @@ function IaCreditos() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Multas dos carros
+// ---------------------------------------------------------------------------------------------
+function MultasConsulta() {
+  const cars: [string, string, boolean, number][] = [
+    ['ABC-1D23', 'PRF', true, 2.4],
+    ['RTA-4F56', 'PRF · Detran', false, 3.0],
+    ['QWE-7H89', 'PRF', false, 3.6],
+    ['LMN-2J34', 'PRF · Detran', false, 4.2],
+  ];
+  return (
+    <>
+      <div className="nrt-title nrt-rise" style={d(0)}><Search size={15} /> Consulta das multas<Pill style={d(0.2)}>todo domingo</Pill></div>
+      <div className="nrt-panel nrt-rise" style={{ ...d(0.3), top: '4.4em', left: '1.2em', width: '20.4em', height: '14.6em' }}>
+        <div className="nrt-panel-title">Carros da frota</div>
+        {cars.map(([plate, source, found, at]) => (
+          <div className="nrt-line nrn-car" key={plate}>
+            <Car size={15} />
+            <span><b>{plate}</b><small>{source}</small></span>
+            <Pill tone={found ? 'amber' : 'plain'} style={d(0.5)}>
+              <span className={`nrt-swap ${found ? 'nrn-swap-amber' : ''}`} style={d(at)}><s>consultando…</s><u>{found ? '1 multa nova' : 'sem multas'}</u></span>
+            </Pill>
+          </div>
+        ))}
+      </div>
+      <div className="nrt-panel nrt-rise" style={{ ...d(3.0), top: '4.4em', left: '23em', width: '19.8em', height: '14.6em' }}>
+        <div className="nrt-panel-title nrn-head">Multa · ABC-1D23<Pill style={d(3.4)}>Automática</Pill></div>
+        <div className="nrt-line"><span>Infração</span><em className="nrn-right">Excesso de velocidade</em></div>
+        <div className="nrt-line"><span>Local</span><em className="nrn-right">BR-116, km 212</em></div>
+        <div className="nrt-line"><span>Valor</span><em className="nrn-right"><Count to={130.16} decimals={2} delay={3.6} dur={0.8} prefix="R$ " /></em></div>
+        <div className="nrt-line nrt-rise nrn-driver" style={d(4.6)}>
+          <i className="nrt-avatar">RM</i>
+          <span><b>Rafael</b><small>estava com o carro na hora</small></span>
+          <Pill tone="plain">sugerido</Pill>
+        </div>
+      </div>
+      <div className="nrt-toast nrt-rise" style={{ ...d(5.6), left: '1.2em', bottom: '1.2em' }}><Bell size={14} /> Multa nova encontrada: aviso no sino</div>
+    </>
+  );
+}
+
+function MultasAviso() {
+  return (
+    <>
+      <div className="nrt-title nrt-rise" style={d(0)}>Avisar o prestador</div>
+      <div className="nrt-panel nrt-rise" style={{ ...d(0.3), top: '4.4em', left: '1.2em', width: '21.6em', height: '14.6em' }}>
+        <div className="nrt-panel-title">Multa · ABC-1D23</div>
+        <div className="nrt-line"><span>Condutor</span><em className="nrn-right">Rafael</em></div>
+        <div className="nrt-line"><span>Indicar até</span><em className="nrn-right">16/12</em></div>
+        <div className="nrt-line">
+          <span>Etapa</span>
+          <Pill tone="plain" style={d(0.5)}><span className="nrt-swap" style={d(2.6)}><s>avisar o prestador</s><u>esperando o ciente</u></span></Pill>
+        </div>
+        <button type="button" className="nrt-btn nrt-btn-press" tabIndex={-1} style={{ position: 'absolute', left: '1em', bottom: '1em', '--d': '2.3s' } as CSSProperties}>Avisar o prestador</button>
+      </div>
+      <Click from={[14, 24]} to={[6.6, 17.2]} delay={0.9} />
+      <div className="nrt-wa nrt-rise" style={{ ...d(3.0), left: '25.4em', top: '3.6em' }}>
+        <header><i /> Rota Sul</header>
+        <p>Olá, Rafael. O carro <b>ABC-1D23</b> recebeu uma multa: excesso de velocidade, <b>R$ 130,16</b>. Confirme que está ciente pelo link.</p>
+        <footer>09:00 <CheckCheck size={13} className="nrt-checks" /></footer>
+      </div>
+      <div className="nrt-panel nrt-rise nrn-reply" style={{ ...d(4.6), left: '25.4em', top: '15.4em', width: '17em' }}>
+        <small>Minhas multas</small>
+        <Pill style={d(5.2)}><Check size={11} strokeWidth={3} /> Ciente e concordo</Pill>
+      </div>
+      <div className="nrt-toast nrt-rise" style={{ ...d(6.0), left: '1.2em', bottom: '1.2em' }}><Check size={14} strokeWidth={3} /> O prestador confirmou o ciente</div>
+    </>
+  );
+}
+
+function MultasPrazos() {
+  const steps: [string, string, number][] = [
+    ['Definir o condutor', 'Sugerido pelo histórico do carro', 0.8],
+    ['Avisar o prestador', 'Pelo WhatsApp, com o link', 1.8],
+    ['Receber o ciente', 'Concorda ou explica o motivo', 2.8],
+    ['Indicar o condutor', 'O prazo termina em 5 dias', 99],
+  ];
+  const tiles: [string, ReactNode, boolean, number][] = [
+    ['Em aberto', <Count key="a" to={3} delay={4.0} dur={0.6} />, false, 3.8],
+    ['Prazo perto de vencer', <Count key="b" to={1} delay={4.2} dur={0.4} />, true, 4.0],
+    ['A pagar', <Count key="c" to={260.32} decimals={2} delay={4.4} dur={0.8} prefix="R$ " />, false, 4.2],
+  ];
+  return (
+    <>
+      <div className="nrt-title nrt-rise" style={d(0)}>Etapas e prazos<Pill style={d(0.2)}>cada multa</Pill></div>
+      <div className="nrt-panel nrt-rise nrn-steps" style={{ ...d(0.3), top: '4.4em', left: '1.2em', width: '23em' }}>
+        {steps.map(([title, text, at], i) => (
+          <div className={`nrn-step ${at > 10 ? 'nrn-step-wait' : ''}`} key={title} style={d(at)}>
+            <i><b>{i + 1}</b><Check size={13} strokeWidth={3} /></i>
+            <div><strong>{title}</strong><small>{text}</small></div>
+            {at > 10 && <Pill tone="amber" style={d(3.6)}>5 dias</Pill>}
+          </div>
+        ))}
+      </div>
+      <div className="nrn-stack">
+        {tiles.map(([label, value, warn, at]) => (
+          <div className={`nrt-tile nrt-pop ${warn ? 'nrn-tile-warn' : ''}`} key={label} style={d(at)}><small>{label}</small><b>{value}</b></div>
+        ))}
+      </div>
+      <div className="nrt-toast nrt-rise" style={{ ...d(5.4), left: '1.2em', bottom: '1.2em' }}><Bell size={14} /> Prazo de indicação perto do fim: aviso no sino</div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Registro: nome usado em [[cena:nome]]
 // ---------------------------------------------------------------------------------------------
 type SceneDef = { title: string; caption: string; aspect: string; Scene: (props: { tall?: boolean }) => ReactNode };
@@ -300,6 +404,9 @@ export const NEWS_SCENES: Record<string, SceneDef> = {
   'ia-conversa': { title: 'Assistente NextRotta', caption: 'Pergunte como falaria com uma pessoa: a resposta vem com números e sugestões de próximas perguntas.', aspect: '44 / 24', Scene: IaConversa },
   'ia-fontes': { title: 'Assistente NextRotta', caption: 'Ele consulta os dados da sua empresa, só para leitura, e nunca altera nada.', aspect: '44 / 24', Scene: IaFontes },
   'ia-creditos': { title: 'Créditos de IA', caption: 'Cota mensal do plano, bônus de entrada e créditos extras, com extrato de cada resposta.', aspect: '44 / 24', Scene: IaCreditos },
+  'multas-consulta': { title: 'Consulta automática', caption: 'Toda semana cada carro é consultado; a multa nova entra sozinha, com o condutor sugerido.', aspect: '44 / 24', Scene: MultasConsulta },
+  'multas-aviso': { title: 'Multa do carro', caption: 'O prestador recebe a multa no WhatsApp e confirma o ciente pelo link.', aspect: '44 / 24', Scene: MultasAviso },
+  'multas-prazos': { title: 'Multas', caption: 'Cada multa segue as etapas do trabalho, e o prazo de indicar o condutor avisa antes de vencer.', aspect: '44 / 24', Scene: MultasPrazos },
 };
 
 /** Uma cena dentro da novidade: janela escura com a animação (recomeça ao entrar na tela) e legenda. */

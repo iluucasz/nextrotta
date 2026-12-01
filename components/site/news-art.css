@@ -115,6 +115,26 @@
 .nrn-pos { color: var(--mint); }
 .nrn-neg { color: var(--amber); }
 
+/* Multas */
+.nrn-right { margin-left: auto; font-style: normal; color: #fff; }
+.nrn-car, .nrn-driver { min-height: 2.6em; }
+.nrn-car svg { color: var(--mint); flex: 0 0 auto; }
+.nrn-car > span, .nrn-driver > span { display: grid; line-height: 1.25; }
+.nrn-car small, .nrn-driver small { font-size: 0.78em; color: var(--mut); }
+.nrn-car .nrt-pill, .nrn-driver .nrt-pill { margin-left: auto; }
+.nrn-swap-amber u { color: var(--amber); }
+.nrn-reply { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; padding: 0.8em 1em; }
+.nrn-reply small { font-size: 0.74em; color: var(--mut); white-space: nowrap; }
+.nrn-reply .nrt-pill { white-space: nowrap; }
+.nrn-step .nrt-pill { margin-left: auto; }
+/* A etapa que ainda espera: inteira à vista, número em âmbar, sem virar check. */
+.nrn-step.nrn-step-wait { animation: none; opacity: 1; }
+.nrn-step-wait i { animation: none; background: rgba(245, 182, 78, 0.16); color: var(--amber); }
+.nrn-step-wait i b { animation: none; }
+.nrn-step-wait i svg { display: none; }
+.nrn-stack { position: absolute; left: 25.8em; top: 4.4em; width: 17em; display: grid; gap: 0.8em; }
+.nrn-tile-warn b { color: var(--amber); }
+
 @media (prefers-reduced-motion: reduce) {
   .nrn-fig *, .nrn-fig *::before { animation: none !important; }
   .nrn-scan { display: none; }
