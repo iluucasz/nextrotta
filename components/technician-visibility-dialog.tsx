@@ -52,6 +52,7 @@ interface TechnicianVisibilityDialogProps {
 const monthModeOptions: Array<{ value: MonthScopeMode; label: string }> = [
   { value: 'all', label: 'Todas as datas' },
   { value: 'current', label: 'Somente o mês atual' },
+  { value: 'previous', label: 'Somente o mês anterior' },
   { value: 'fixed', label: 'Somente um mês definido' },
 ];
 
@@ -82,7 +83,7 @@ function Hint({ label, children }: { label: string; children: React.ReactNode })
   );
 }
 
-/** Same three options everywhere a month scope appears, so explain them once. */
+/** Same options everywhere a month scope appears, so explain them once. */
 function MonthScopeHint({ label, scope }: { label: string; scope: string }) {
   return (
     <Hint label={label}>
@@ -95,10 +96,13 @@ function MonthScopeHint({ label, scope }: { label: string; scope: string }) {
           <strong className="font-medium text-foreground">Somente o mês atual:</strong> só o mês corrente, e vira o mês seguinte sozinho na virada.
         </li>
         <li>
+          <strong className="font-medium text-foreground">Somente o mês anterior:</strong> só o mês que acabou de fechar (em dezembro, novembro), e também anda sozinho na virada.
+        </li>
+        <li>
           <strong className="font-medium text-foreground">Somente um mês definido:</strong> trava em um mês que você escolhe.
         </li>
       </ul>
-      <p>Nos dois últimos casos, o seletor de data fica travado nesse mês, e os números da tela passam a considerar só ele.</p>
+      <p>Fora "Todas as datas", o seletor de data fica travado nesse mês, e os números da tela passam a considerar só ele.</p>
     </Hint>
   );
 }

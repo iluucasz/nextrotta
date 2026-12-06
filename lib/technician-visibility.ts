@@ -6,10 +6,11 @@
  * and the normalizer, and the pages are client components.
  */
 
-export type MonthScopeMode = 'all' | 'current' | 'fixed';
+export type MonthScopeMode = 'all' | 'current' | 'previous' | 'fixed';
 
 export interface MonthScope {
-  /** `all`: every month with data. `current`: only today's month. `fixed`: only `month`. */
+  /** `all`: every month with data. `current`: only today's month. `previous`: only the month before
+   * today's. `fixed`: only `month`. */
   mode: MonthScopeMode;
   /** YYYY-MM, used only when `mode` is `fixed`. */
   month: string | null;
@@ -79,6 +80,7 @@ function readMonthScope(value: unknown): MonthScope {
   const month = typeof value.month === 'string' && MONTH_PATTERN.test(value.month) ? value.month : null;
 
   if (value.mode === 'current') return { mode: 'current', month: null };
+  if (value.mode === 'previous') return { mode: 'previous', month: null };
   // A fixed scope without a valid month would leave the technician with nothing to pick, so it
   // degrades to "all" rather than to an empty screen.
   if (value.mode === 'fixed' && month) return { mode: 'fixed', month };
@@ -131,9 +133,15 @@ export function currentMonthKey(now = new Date()) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
+/** The month before today's as YYYY-MM, also in local time (January rolls back to December). */
+export function previousMonthKey(now = new Date()) {
+  return currentMonthKey(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+}
+
 /** The single month a scope pins the technician to, or `null` when every month is allowed. */
 export function resolveAllowedMonth(scope: MonthScope, now = new Date()): string | null {
   if (scope.mode === 'current') return currentMonthKey(now);
+  if (scope.mode === 'previous') return previousMonthKey(now);
   if (scope.mode === 'fixed' && scope.month) return scope.month;
   return null;
 }
@@ -145,6 +153,7 @@ function formatMonthKey(month: string) {
 
 export function describeMonthScope(scope: MonthScope) {
   if (scope.mode === 'current') return 'Somente o mês atual';
+  if (scope.mode === 'previous') return 'Somente o mês anterior';
   if (scope.mode === 'fixed' && scope.month) return `Somente ${formatMonthKey(scope.month)}`;
   return 'Todas as datas';
 }
