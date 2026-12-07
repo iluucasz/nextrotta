@@ -230,6 +230,14 @@ export const SPECS: Spec[] = [
   // ---- company
   { table: 'organization_settings', sheet: 'Configurações', group: 'company', about: 'As configurações da empresa (comissão, jornada, valores padrão, horários do Porto).', settings: true },
   { table: 'library_documents', sheet: 'Documentos e imagens', group: 'company', about: 'Os documentos da biblioteca e as fotos das peças ficam no sistema (são privados e não abrem fora dele).', files: true },
+  {
+    table: 'library_folders', sheet: 'Pastas da biblioteca', group: 'company', about: 'As pastas da biblioteca e quem vê cada uma.',
+    columns: [{ header: 'Pasta', key: 'name', width: 36 }, { header: 'Quem vê', key: 'audience', words: { Pasta: 'Igual à pasta de cima', Global: 'Toda a equipe', Individual: 'Técnicos escolhidos', Administrativo: 'Só administradores' } }, created],
+  },
+  {
+    table: 'library_categories', sheet: 'Categorias da biblioteca', group: 'company', about: 'As categorias dos documentos da biblioteca.',
+    columns: [{ header: 'Categoria', key: 'name', width: 32 }, { header: 'Cor', key: 'color' }, created],
+  },
   { table: 'parts_settings', sheet: 'Configurações de peças', group: 'company', about: 'As configurações de Venda de Peças.', settings: true },
   {
     table: 'users', sheet: 'Usuários', group: 'company', about: 'Quem entra no sistema (as senhas não entram no backup).',

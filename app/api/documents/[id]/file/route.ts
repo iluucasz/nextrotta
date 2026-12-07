@@ -1,9 +1,7 @@
-import { isPlatformRole } from '@/lib/platform-access';
 import { NextRequest, NextResponse } from 'next/server';
 import { get } from '@vercel/blob';
-import { verifyOrganizationAuth } from '@/lib/auth';
-import { blockUnlessFeature } from '@/lib/billing/require-feature';
-import { listDocuments } from '@/lib/library-documents';
+import { libraryAuth } from '@/lib/library/route-kit';
+import { findVisibleFile, viewerOf } from '@/lib/library/store';
 
 export const runtime = 'nodejs';
 
@@ -13,19 +11,11 @@ const INLINE_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg', 'ima
 /** Serves a library file from the private blob store, to whoever may see the document. */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await verifyOrganizationAuth(request);
-    if (!auth || isPlatformRole(auth.role)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const featureBlocked = await blockUnlessFeature(auth.organizationId, 'library');
-    if (featureBlocked) return featureBlocked;
+    const auth = await libraryAuth(request);
+    if (auth instanceof NextResponse) return auth;
 
     const { id } = await params;
-    const [document] = await listDocuments(
-      { organizationId: auth.organizationId, role: auth.role, technicianId: auth.technicianId || auth.userId },
-      id,
-    );
+    const document = await findVisibleFile(auth.organizationId, viewerOf(auth), id);
     if (!document?.blobUrl) {
       return NextResponse.json({ error: 'Documento não encontrado.' }, { status: 404 });
     }

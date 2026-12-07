@@ -8,7 +8,7 @@
  */
 export const BACKUP_TABLES = [
   'users', 'technicians', 'services', 'work_hours', 'schedule', 'payroll', 'discounts',
-  'financial_entries', 'financial_payments', 'finance_budgets', 'library_documents',
+  'financial_entries', 'financial_payments', 'finance_budgets', 'library_folders', 'library_categories', 'library_documents',
   'organization_settings', 'technician_visibility_settings', 'porto_config', 'porto_sync_log',
   'whatsapp_config', 'whatsapp_messages', 'subscriptions', 'billing_charges', 'ai_credit_ledger',
   'ai_conversations', 'ai_messages', 'bug_reports', 'notifications', 'organization_features', 'coupon_redemptions',
@@ -77,6 +77,8 @@ export const RESTORE_TABLES: RestoreTable[] = [
   { table: 'financial_entries', keys: ['id'], soft: true },
   { table: 'financial_payments', keys: ['id'], soft: true },
   { table: 'finance_budgets', keys: ['organization_id', 'category'], soft: false, zeroColumn: 'amount' },
+  { table: 'library_folders', keys: ['id'], soft: true },
+  { table: 'library_categories', keys: ['id'], soft: true, archiveAllFirst: true },
   { table: 'library_documents', keys: ['id'], soft: true },
   { table: 'organization_settings', keys: ['organization_id'], soft: false },
   { table: 'technician_visibility_settings', keys: ['organization_id', 'scope'], soft: true },
@@ -93,6 +95,8 @@ export const RESTORE_LABELS: Record<string, string> = {
   financial_entries: 'Contas (despesas)',
   financial_payments: 'Pagamentos de contas',
   finance_budgets: 'Orçamentos',
+  library_folders: 'Pastas da biblioteca',
+  library_categories: 'Categorias da biblioteca',
   library_documents: 'Documentos',
   organization_settings: 'Configurações',
   technician_visibility_settings: 'Visibilidade do técnico',

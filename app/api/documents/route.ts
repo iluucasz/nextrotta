@@ -1,38 +1,17 @@
-import { isPlatformRole } from '@/lib/platform-access';
 import { randomUUID } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { put } from '@vercel/blob';
-import { verifyOrganizationAuth } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { checkLimit } from '@/lib/billing/entitlements';
-import { blockUnlessFeature } from '@/lib/billing/require-feature';
-import { listDocuments } from '@/lib/library-documents';
+import { actorOf, libraryAuth, libraryFailure } from '@/lib/library/route-kit';
+import { archiveFile, checkFolder, loadVisibleLibrary, parseAccess, viewerOf } from '@/lib/library/store';
 
 export const runtime = 'nodejs';
-
-function normalizeDocumentAudience(value: string | null | undefined) {
-  const normalized = String(value ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
-
-  if (normalized.includes('admin')) return 'Administrativo';
-  if (
-    normalized.includes('individual') ||
-    normalized.includes('tecnico') ||
-    normalized.includes('colaborador') ||
-    normalized.includes('pessoal')
-  ) {
-    return 'Individual';
-  }
-
-  return 'Global';
-}
 
 function sanitizeFileName(value: string) {
   return value
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-zA-Z0-9._-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
@@ -45,176 +24,102 @@ function getFileTitle(fileName: string) {
 
 function getDocumentType(fileName: string, mimeType: string) {
   const extension = fileName.split('.').pop();
-  if (extension && extension !== fileName && extension.length <= 10) {
-    return extension.toUpperCase();
-  }
-
+  if (extension && extension !== fileName && extension.length <= 10) return extension.toUpperCase();
   return mimeType || 'Arquivo';
 }
 
+/** The technicians of the form: `shared_with` (a JSON list or repeated fields) or the older single `technician_id`. */
+function sharedWithOf(formData: FormData): string[] {
+  const values = formData.getAll('shared_with').map(String);
+  if (values.length === 1 && values[0].trim().startsWith('[')) {
+    try {
+      const parsed = JSON.parse(values[0]);
+      if (Array.isArray(parsed)) return parsed.map(String);
+    } catch {
+      return [];
+    }
+  }
+  const single = String(formData.get('technician_id') || '').trim();
+  return values.length ? values : single ? [single] : [];
+}
+
+/** The files the person may see (the whole tree is in /api/library). */
 export async function GET(request: NextRequest) {
   try {
-    const auth = await verifyOrganizationAuth(request);
-    if (!auth || isPlatformRole(auth.role)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const featureBlocked = await blockUnlessFeature(auth.organizationId, 'library');
-    if (featureBlocked) return featureBlocked;
-
-    const documents = await listDocuments({
-      organizationId: auth.organizationId,
-      role: auth.role,
-      technicianId: auth.technicianId || auth.userId,
-    });
-    // The blob address stays on the server: files are opened through each document's /file link.
-    return NextResponse.json({ documents: documents.map(({ blobUrl: _blobUrl, fileName: _fileName, ...document }) => document) });
+    const auth = await libraryAuth(request);
+    if (auth instanceof NextResponse) return auth;
+    const { files } = await loadVisibleLibrary(auth.organizationId, viewerOf(auth));
+    return NextResponse.json({ documents: files });
   } catch (error) {
-    console.error('[documents] Get documents error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return libraryFailure(error, 'list documents');
   }
 }
 
+/** One file into the library: file, title, category, folder_id, audience and shared_with. */
 export async function POST(request: NextRequest) {
   try {
-    const auth = await verifyOrganizationAuth(request);
-    if (!auth) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const featureBlocked = await blockUnlessFeature(auth.organizationId, 'library');
-    if (featureBlocked) return featureBlocked;
-
-    if (auth.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const auth = await libraryAuth(request, { admin: true });
+    if (auth instanceof NextResponse) return auth;
 
     const formData = await request.formData();
     const file = formData.get('file');
-
-    if (!(file instanceof File)) {
-      return NextResponse.json({ error: 'Envie um arquivo válido.' }, { status: 400 });
-    }
+    if (!(file instanceof File)) return NextResponse.json({ error: 'Envie um arquivo válido.' }, { status: 400 });
 
     const storageLimit = await checkLimit(auth.organizationId, 'storageMb', file.size / (1024 * 1024));
-    if (!storageLimit.allowed) {
-      return NextResponse.json({ error: storageLimit.message }, { status: 403 });
-    }
+    if (!storageLimit.allowed) return NextResponse.json({ error: storageLimit.message }, { status: 403 });
+
+    const folderId = await checkFolder(auth.organizationId, formData.get('folder_id'));
+    // Inside a folder a new file follows the folder unless told otherwise; at the top level the old default (the whole team) holds.
+    const access = await parseAccess(auth.organizationId, formData.get('audience') || (folderId ? 'Pasta' : 'Global'), sharedWithOf(formData));
 
     const id = randomUUID();
-    const title = String(formData.get('title') || getFileTitle(file.name) || 'Documento').trim();
-    const category = String(formData.get('category') || 'Não classificado').trim() || 'Não classificado';
-    const audience = normalizeDocumentAudience(String(formData.get('audience') || 'Global'));
-    const technicianId = String(formData.get('technician_id') || '').trim();
-
-    let targetTechnicianId: string | null = null;
-    if (audience === 'Individual') {
-      if (!technicianId) {
-        return NextResponse.json({ error: 'Selecione o técnico destinatário do documento individual.' }, { status: 400 });
-      }
-
-      const technicians = await sql`
-        SELECT id
-        FROM technicians
-        WHERE id::text = ${technicianId}
-          AND organization_id = ${auth.organizationId}
-          AND status = 'active'
-          AND deleted_at IS NULL
-        LIMIT 1
-      `;
-
-      if (!technicians.length) {
-        return NextResponse.json({ error: 'Técnico destinatário não encontrado ou inativo.' }, { status: 404 });
-      }
-
-      targetTechnicianId = String(technicians[0].id);
-    }
-
+    const title = (String(formData.get('title') || '').trim() || getFileTitle(file.name) || 'Documento').slice(0, 160);
+    const category = String(formData.get('category') || '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Não classificado';
     const safeName = sanitizeFileName(file.name || `documento-${id}`) || `documento-${id}`;
     const fileName = `${id}-${safeName}`;
-    const pathname = `library/${auth.organizationId}/${fileName}`;
     const documentType = getDocumentType(file.name || fileName, file.type);
-    const buffer = Buffer.from(await file.arrayBuffer());
 
     // Private store: files are only served through /api/documents/[id]/file, which checks who may see them.
-    const blob = await put(pathname, buffer, {
+    const blob = await put(`library/${auth.organizationId}/${fileName}`, Buffer.from(await file.arrayBuffer()), {
       access: 'private',
       contentType: file.type || 'application/octet-stream',
     });
 
-    const url = blob.url;
-
-    const result = await sql`
+    await sql`
       INSERT INTO library_documents (
-        organization_id, id, title, category, audience, technician_id, type, url, file_name, file_size, uploaded_by
+        organization_id, id, title, category, audience, technician_id, shared_with, folder_id, type, url, file_name, file_size, uploaded_by
       )
       VALUES (
-        ${auth.organizationId}, ${id}, ${title}, ${category}, ${audience}, ${targetTechnicianId}, ${documentType}, ${url}, ${fileName}, ${file.size}, ${auth.email}
+        ${auth.organizationId}, ${id}, ${title}, ${category}, ${access.audience}, ${access.audience === 'Individual' ? access.sharedWith[0] : null},
+        ${access.sharedWith}, ${folderId}, ${documentType}, ${blob.url}, ${fileName}, ${file.size}, ${auth.email}
       )
-      RETURNING
-        id,
-        title,
-        category,
-        audience,
-        technician_id,
-        (
-          SELECT name
-          FROM technicians
-          WHERE technicians.id::text = library_documents.technician_id
-          LIMIT 1
-        ) AS "technician_name",
-        TO_CHAR(updated_at::date, 'YYYY-MM-DD') AS "updatedAt",
-        type,
-        '/api/documents/' || id || '/file' AS url,
-        uploaded_by AS "uploadedBy"
     `;
 
-    return NextResponse.json(result[0], { status: 201 });
+    const now = new Date().toISOString();
+    return NextResponse.json(
+      {
+        file: {
+          id, title, category, folderId, audience: access.audience, sharedWith: access.sharedWith, type: documentType,
+          size: file.size, createdAt: now, updatedAt: now, uploadedBy: auth.email ?? null, url: `/api/documents/${id}/file`,
+        },
+      },
+      { status: 201 },
+    );
   } catch (error) {
-    console.error('[documents] Create document error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return libraryFailure(error, 'upload document');
   }
 }
 
+/** ?id=X to the trash (the record and its file are kept, so it can be restored). */
 export async function DELETE(request: NextRequest) {
   try {
-    const auth = await verifyOrganizationAuth(request);
-    if (!auth) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const featureBlocked = await blockUnlessFeature(auth.organizationId, 'library');
-    if (featureBlocked) return featureBlocked;
-
-    if (auth.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const id = String(searchParams.get('id') || '').trim();
-
-    if (!id) {
-      return NextResponse.json({ error: 'Informe o documento que será excluído.' }, { status: 400 });
-    }
-
-    // Archived, not removed: the record and its file in the blob store are kept so the document
-    // can be restored (and is part of the organization's exports and backups).
-    const documents = await sql`
-      UPDATE library_documents
-      SET deleted_at = NOW(), deleted_by = ${auth.userId}, updated_at = NOW()
-      WHERE id = ${id}
-        AND organization_id = ${auth.organizationId}
-        AND deleted_at IS NULL
-      RETURNING title
-    `;
-
-    if (!documents.length) {
-      return NextResponse.json({ error: 'Documento não encontrado.' }, { status: 404 });
-    }
-
-    return NextResponse.json({ success: true, id, title: documents[0].title });
+    const auth = await libraryAuth(request, { admin: true });
+    if (auth instanceof NextResponse) return auth;
+    const id = String(request.nextUrl.searchParams.get('id') || '').trim();
+    if (!id) return NextResponse.json({ error: 'Informe o documento.' }, { status: 400 });
+    const title = await archiveFile(actorOf(auth), id);
+    return NextResponse.json({ success: true, id, title });
   } catch (error) {
-    console.error('[documents] Delete document error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return libraryFailure(error, 'archive document');
   }
 }
