@@ -34,6 +34,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { TutorialVideoButton } from '@/components/tutorial-video';
 import { HelpDot } from '@/components/modal-kit';
 import {
   descendantFolderIds,
@@ -560,6 +561,7 @@ export function LibraryApp({ mode }: { mode: 'admin' | 'technician' }) {
         </div>
         {isAdmin ? (
           <div className="mg-header-actions lb-header-actions">
+            <TutorialVideoButton page="biblioteca" />
             <button type="button" className="mg-button" onClick={() => setCategoriesOpen(true)}>
               <Tags size={16} /> Categorias
             </button>
