@@ -12,6 +12,8 @@ import { EntryDialog } from '@/components/expenses/entry-dialog';
 import { ImportDialog } from '@/components/expenses/import-dialog';
 import { Overview } from '@/components/expenses/overview';
 import { PayDialog } from '@/components/expenses/pay-dialog';
+import { ScheduleDialog } from '@/components/expenses/schedule-dialog';
+import { STATE_LABELS } from '@/components/expenses/ui';
 import { monthLabel } from '@/components/expenses/ui';
 import { useExpenses } from '@/components/expenses/use-expenses';
 import '@/components/expenses/expenses.css';
@@ -32,6 +34,7 @@ const TABS: Array<{ key: Tab; label: string; icon: typeof ListChecks }> = [
 type Dialog =
   | { kind: 'entry'; mode: 'new' | 'edit' | 'duplicate'; entry?: ExpenseEntry; type?: EntryType; dueDate?: string }
   | { kind: 'pay'; entries: ExpenseEntry[] }
+  | { kind: 'schedule'; entry: ExpenseEntry }
   | { kind: 'delete'; entry: ExpenseEntry }
   | { kind: 'import' }
   | null;
@@ -94,14 +97,15 @@ export default function ExpensesPage() {
       Falta: remainingOf(entry),
       Vencimento: entry.due_date,
       Competência: entry.competence_month,
-      Situação: entryState(entry, today),
+      Situação: STATE_LABELS[entry.type][entryState(entry, today)],
+      'Agendada para': entry.scheduled_for ?? '',
       'Data da baixa': entry.paid_at ?? '',
       'Forma de pagamento': methodLabel(entry.payment_method),
       'Tipo de custo': entry.nature === 'fixed' ? 'Fixo' : 'Variável',
       Observações: entry.notes ?? '',
     }));
     const sheet = XLSX.utils.json_to_sheet(rows);
-    sheet['!cols'] = Array.from({ length: 14 }, () => ({ wch: 20 }));
+    sheet['!cols'] = Array.from({ length: 15 }, () => ({ wch: 20 }));
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, sheet, 'Contas');
     XLSX.writeFile(workbook, `despesas-${today}.xlsx`);
@@ -240,6 +244,7 @@ export default function ExpensesPage() {
                 onOpen={(entry) => setDetailId(entry.id)}
                 onPay={(entry) => pay([entry])}
                 onPayAll={pay}
+                onSchedule={(entry) => setDialog({ kind: 'schedule', entry })}
                 onGo={(next, filter) => {
                   if (next === 'contas') setPreset({ state: filter ?? 'open', stamp: Date.now() });
                   go(next);
@@ -255,6 +260,7 @@ export default function ExpensesPage() {
                 preset={preset}
                 onOpen={(entry) => setDetailId(entry.id)}
                 onPay={pay}
+                onSchedule={(entry) => setDialog({ kind: 'schedule', entry })}
                 onEdit={(entry) => setDialog({ kind: 'entry', mode: 'edit', entry })}
                 onDuplicate={(entry) => setDialog({ kind: 'entry', mode: 'duplicate', entry })}
                 onDelete={(entry) => setDialog({ kind: 'delete', entry })}
@@ -302,6 +308,7 @@ export default function ExpensesPage() {
           onClose={() => setDetailId(null)}
           onEdit={() => setDialog({ kind: 'entry', mode: 'edit', entry: detail })}
           onPay={() => pay([detail])}
+          onSchedule={() => setDialog({ kind: 'schedule', entry: detail })}
           onDuplicate={() => setDialog({ kind: 'entry', mode: 'duplicate', entry: detail })}
           onDelete={() => setDialog({ kind: 'delete', entry: detail })}
           onOpen={(entry) => setDetailId(entry.id)}
@@ -323,6 +330,7 @@ export default function ExpensesPage() {
         />
       ) : null}
       {dialog?.kind === 'pay' ? <PayDialog entries={dialog.entries} today={today} api={api} onClose={() => setDialog(null)} onDone={notify} /> : null}
+      {dialog?.kind === 'schedule' ? <ScheduleDialog entry={dialog.entry} today={today} api={api} onClose={() => setDialog(null)} onDone={notify} /> : null}
       {dialog?.kind === 'delete' ? (
         <DeleteDialog
           entry={dialog.entry}

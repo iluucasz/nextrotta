@@ -15,6 +15,7 @@ const urls = [
   ...(await pool.query(`SELECT a.url AS url FROM livechat_attachments a JOIN organizations o ON o.id = a.organization_id WHERE o.slug LIKE 'zz-%' AND a.url IS NOT NULL`)).rows,
   // Only files really in the store: scripts/test-library-flow.cjs writes rows with a made-up address and no file.
   ...(await pool.query(`SELECT d.url AS url FROM library_documents d JOIN organizations o ON o.id = d.organization_id WHERE o.slug LIKE 'zz-%' AND d.url LIKE 'https://%.blob.vercel-storage.com/%'`)).rows,
+  ...(await pool.query(`SELECT a.url AS url FROM financial_attachments a JOIN organizations o ON o.id = a.organization_id WHERE o.slug LIKE 'zz-%' AND a.url LIKE 'https://%.blob.vercel-storage.com/%'`)).rows,
 ].map((row) => row.url);
 
 const token = process.env.BLOB_READ_WRITE_TOKEN;

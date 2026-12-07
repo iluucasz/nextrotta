@@ -104,6 +104,32 @@ export function useExpenses() {
       apply(data.entries);
       return data.entries;
     },
+    async schedule(id: string, scheduledFor: string, method: string | null) {
+      const data = (await post(`/api/despesas/${id}/agendamento`, { scheduled_for: scheduledFor, method })) as { entry: ExpenseEntry };
+      apply([data.entry]);
+      return data.entry;
+    },
+    async unschedule(id: string) {
+      const data = await call<{ entry: ExpenseEntry }>(`/api/despesas/${id}/agendamento`, { method: 'DELETE' });
+      apply([data.entry]);
+      return data.entry;
+    },
+    /** Sends a file to keep on the bill (multipart, so not through `call`, which sends JSON). */
+    async attach(id: string, file: File, kind: 'schedule' | 'payment' | 'other') {
+      const form = new FormData();
+      form.append('file', file);
+      form.append('kind', kind);
+      const response = await fetch(`/api/despesas/${id}/anexos`, { method: 'POST', body: form });
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof data?.error === 'string' ? data.error : 'Não foi possível enviar o arquivo.');
+      apply([data.entry as ExpenseEntry]);
+      return data.entry as ExpenseEntry;
+    },
+    async removeAttachment(attachmentId: string) {
+      const data = await call<{ entry: ExpenseEntry }>(`/api/despesas/anexos/${attachmentId}`, { method: 'DELETE' });
+      apply([data.entry]);
+      return data.entry;
+    },
     async undoPayment(paymentId: string) {
       const data = await call<{ entry: ExpenseEntry }>(`/api/despesas/pagamentos/${paymentId}`, { method: 'DELETE' });
       apply([data.entry]);

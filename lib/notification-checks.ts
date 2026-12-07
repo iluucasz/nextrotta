@@ -251,6 +251,8 @@ export async function checkExpenses(organizationId: string) {
       COALESCE(SUM(amount - paid_amount) FILTER (WHERE due_date >= ${today} AND due_date <= ${soonLimit}), 0)::float AS soon_total
     FROM financial_entries
     WHERE organization_id = ${organizationId} AND deleted_at IS NULL AND type = 'payable' AND status = 'pending'
+      -- Already scheduled at the bank: nobody needs to act on it (the screen shows it to confirm).
+      AND scheduled_for IS NULL
   `;
 
   const overdue = Number(totals?.overdue_count ?? 0);

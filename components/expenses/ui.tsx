@@ -1,6 +1,7 @@
 'use client';
 
 import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
+import { CalendarClock } from 'lucide-react';
 import { HelpDot } from '@/components/modal-kit';
 import { StatusBadge } from '@/components/status-badge';
 import { entryState, type EntryType, type ExpenseEntry } from '@/lib/expenses';
@@ -79,13 +80,24 @@ export function MoneyField({ label, value, onChange, hint, className, autoFocus 
   );
 }
 
-const LABELS: Record<EntryType, Record<ReturnType<typeof entryState>, string>> = {
-  payable: { paid: 'Paga', overdue: 'Vencida', due_today: 'Vence hoje', partial: 'Parcial', upcoming: 'A vencer' },
-  receivable: { paid: 'Recebida', overdue: 'Atrasada', due_today: 'Vence hoje', partial: 'Parcial', upcoming: 'A receber' },
+export const STATE_LABELS: Record<EntryType, Record<ReturnType<typeof entryState>, string>> = {
+  payable: { paid: 'Paga', scheduled: 'Agendada', overdue: 'Vencida', due_today: 'Vence hoje', partial: 'Parcial', upcoming: 'A vencer' },
+  receivable: { paid: 'Recebida', scheduled: 'Agendada', overdue: 'Atrasada', due_today: 'Vence hoje', partial: 'Parcial', upcoming: 'A receber' },
 };
 const TONES = { paid: 'success', overdue: 'danger', due_today: 'warning', partial: 'info', upcoming: 'neutral' } as const;
 
-export function StateBadge({ entry, today }: { entry: Pick<ExpenseEntry, 'type' | 'amount' | 'paid_amount' | 'due_date'>; today: string }) {
+/** The yellow of "agendada": the button that schedules and the badge of a scheduled bill. */
+export const SCHEDULE_BUTTON = 'border-yellow-300 bg-yellow-50 text-yellow-900 hover:bg-yellow-100 hover:text-yellow-950';
+
+export function StateBadge({ entry, today }: { entry: Pick<ExpenseEntry, 'type' | 'amount' | 'paid_amount' | 'due_date' | 'scheduled_for'>; today: string }) {
   const state = entryState(entry, today);
-  return <StatusBadge tone={TONES[state]}>{LABELS[entry.type][state]}</StatusBadge>;
+  if (state === 'scheduled') {
+    return (
+      <span className="inline-flex min-h-6 items-center gap-1 rounded-md border border-yellow-300 bg-yellow-100 px-2 text-xs font-medium text-yellow-900">
+        <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+        Agendada
+      </span>
+    );
+  }
+  return <StatusBadge tone={TONES[state]}>{STATE_LABELS[entry.type][state]}</StatusBadge>;
 }

@@ -180,12 +180,69 @@ test('one company never sees or touches the bills of another', async () => {
   assert.equal((await store.listBudgets(orgB)).length, 0);
 });
 
+test('scheduling: a bill to pay is scheduled for a day, stays open, and can be taken off', async () => {
+  const [entry] = await store.createEntries(actorA, input({ description: 'Fornecedor agendado', amount: 300, due_date: '2026-10-01' }));
+  const scheduled = await store.scheduleEntry(actorA, entry.id, { scheduled_for: '2026-10-03', method: 'pix' });
+  assert.equal(scheduled.scheduled_for, '2026-10-03');
+  assert.equal(scheduled.status, 'pending');
+  assert.equal(scheduled.payment_method, 'pix');
+  assert.equal(x.entryState(scheduled, '2026-10-10'), 'scheduled');
+  await assert.rejects(() => store.scheduleEntry(actorA, entry.id, { scheduled_for: 'amanhã', method: null }), /data do agendamento/);
+  await assert.rejects(() => store.scheduleEntry(actorB, entry.id, { scheduled_for: '2026-10-03', method: null }), /não encontrada/);
+
+  const off = await store.unscheduleEntry(actorA, entry.id);
+  assert.equal(off.scheduled_for, null);
+  assert.equal(x.entryState(off, '2026-10-10'), 'overdue');
+  await assert.rejects(() => store.unscheduleEntry(actorA, entry.id), /não está agendada/);
+
+  const [income] = await store.createEntries(actorA, input({ type: 'receivable', description: 'Cliente', amount: 50 }));
+  await assert.rejects(() => store.scheduleEntry(actorA, income.id, { scheduled_for: '2026-10-03', method: null }), /a pagar/);
+  const [paid] = await store.createEntries(actorA, input({ description: 'Já paga', amount: 10, paid_at: '2026-10-01' }));
+  await assert.rejects(() => store.scheduleEntry(actorA, paid.id, { scheduled_for: '2026-10-03', method: null }), /já está paga/);
+
+  // paying a scheduled bill: paid wins, nothing else to do
+  await store.scheduleEntry(actorA, entry.id, { scheduled_for: '2026-10-03', method: null });
+  const done = await store.addPayment(actorA, entry.id, { amount: 300, paid_at: '2026-10-03', method: null, note: null });
+  assert.equal(x.entryState(done, '2026-10-10'), 'paid');
+});
+
+test('attachments: recorded on the bill, only for its company, removed only by marking', async () => {
+  const [entry] = await store.createEntries(actorA, input({ description: 'Com comprovante', amount: 80 }));
+  // a fake address that is not in the Blob store: nothing is uploaded by this test
+  const file = { kind: 'schedule', file_name: 'comprovante.pdf', content_type: 'application/pdf', size: 1234, url: 'https://example.invalid/teste/comprovante.pdf' };
+  const withFile = await store.addAttachment(actorA, entry.id, file);
+  assert.equal(withFile.attachments.length, 1);
+  const [attachment] = withFile.attachments;
+  assert.equal(attachment.kind, 'schedule');
+  assert.equal(attachment.file_name, 'comprovante.pdf');
+  assert.equal(attachment.size, 1234);
+  assert.equal(attachment.url, undefined, 'the stored address never goes to the screen');
+
+  assert.equal(await store.entryExists(orgA, entry.id), true);
+  assert.equal(await store.entryExists(orgB, entry.id), false);
+  await assert.rejects(() => store.addAttachment(actorB, entry.id, file), /não encontrada/);
+  assert.equal((await store.findAttachment(orgA, attachment.id)).fileName, 'comprovante.pdf');
+  assert.equal(await store.findAttachment(orgB, attachment.id), null);
+  assert.equal(await store.findAttachment(orgA, 'nao-e-uuid'), null);
+
+  const bytes = (await sql`SELECT COALESCE(SUM(bytes), 0)::bigint AS total FROM organization_files WHERE organization_id = ${orgA}`)[0].total;
+  assert.ok(Number(bytes) >= 1234, 'counts in the storage of the plan');
+
+  await assert.rejects(() => store.archiveAttachment(actorB, attachment.id), /não encontrado/);
+  const without = await store.archiveAttachment(actorA, attachment.id);
+  assert.equal(without.attachments.length, 0);
+  assert.equal(await store.findAttachment(orgA, attachment.id), null);
+  const row = (await sql`SELECT deleted_at FROM financial_attachments WHERE id = ${attachment.id}`)[0];
+  assert.ok(row.deleted_at, 'still there, marked removed');
+});
+
 after(async () => {
   // nothing is deleted: the test bills are archived and so are the test companies
   for (const org of [orgA, orgB]) {
     if (!org) continue;
     await sql`UPDATE financial_entries SET deleted_at = NOW() WHERE organization_id = ${org} AND deleted_at IS NULL`;
     await sql`UPDATE financial_payments SET deleted_at = NOW() WHERE organization_id = ${org} AND deleted_at IS NULL`;
+    await sql`UPDATE financial_attachments SET deleted_at = NOW() WHERE organization_id = ${org} AND deleted_at IS NULL`;
     await sql`UPDATE organizations SET deleted_at = NOW() WHERE id = ${org}`;
   }
 });

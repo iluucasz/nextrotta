@@ -1,14 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { CopyPlus, Eye, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
+import { CalendarClock, CopyPlus, Eye, MoreHorizontal, Pencil, Search, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { ChartEmpty, Panel } from '@/components/management-ui';
-import { cents, dueLabel, filterEntries, remainingOf, type AccountFilters, type ExpenseEntry } from '@/lib/expenses';
+import { cents, dueLabel, filterEntries, isScheduled, remainingOf, scheduleLabel, type AccountFilters, type ExpenseEntry } from '@/lib/expenses';
 import { formatCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { fullDate, monthLabel, payVerb, StateBadge } from './ui';
+import { fullDate, monthLabel, payVerb, SCHEDULE_BUTTON, StateBadge } from './ui';
 
 const PAGE_SIZE = 25;
 
@@ -23,6 +23,7 @@ export function Accounts({
   preset,
   onOpen,
   onPay,
+  onSchedule,
   onEdit,
   onDuplicate,
   onDelete,
@@ -35,6 +36,7 @@ export function Accounts({
   preset: AccountsPreset;
   onOpen: (entry: ExpenseEntry) => void;
   onPay: (entries: ExpenseEntry[]) => void;
+  onSchedule: (entry: ExpenseEntry) => void;
   onEdit: (entry: ExpenseEntry) => void;
   onDuplicate: (entry: ExpenseEntry) => void;
   onDelete: (entry: ExpenseEntry) => void;
@@ -94,6 +96,7 @@ export function Accounts({
               [
                 ['open', 'Em aberto'],
                 ['overdue', 'Vencidas'],
+                ['scheduled', 'Agendadas'],
                 ['paid', 'Pagas'],
                 ['all', 'Todas'],
               ] as const
@@ -184,7 +187,13 @@ export function Accounts({
                     </td>
                     <td>
                       {fullDate(entry.due_date)}
-                      {open > 0 ? <small className={cn('block', entry.due_date < today ? 'font-semibold text-rose-700' : 'text-muted-foreground')}>{dueLabel(entry.due_date, today)}</small> : entry.paid_at ? <small className="block text-muted-foreground">paga em {fullDate(entry.paid_at)}</small> : null}
+                      {isScheduled(entry) && entry.scheduled_for ? (
+                        <small className="block font-semibold text-yellow-800">{scheduleLabel(entry.scheduled_for, today)}</small>
+                      ) : open > 0 ? (
+                        <small className={cn('block', entry.due_date < today ? 'font-semibold text-rose-700' : 'text-muted-foreground')}>{dueLabel(entry.due_date, today)}</small>
+                      ) : entry.paid_at ? (
+                        <small className="block text-muted-foreground">paga em {fullDate(entry.paid_at)}</small>
+                      ) : null}
                     </td>
                     <td className={cn('whitespace-nowrap font-semibold', entry.type === 'receivable' ? 'mg-positive' : '')}>
                       {entry.type === 'receivable' ? '+ ' : ''}
@@ -196,9 +205,15 @@ export function Accounts({
                     </td>
                     <td>
                       <div className="ex-actions">
+                        {open > 0 && entry.type === 'payable' && !isScheduled(entry) ? (
+                          <Button type="button" size="sm" variant="outline" className={SCHEDULE_BUTTON} onClick={() => onSchedule(entry)} aria-label={`Agendar ${entry.description}`}>
+                            <CalendarClock className="h-4 w-4" />
+                            Agendar
+                          </Button>
+                        ) : null}
                         {open > 0 ? (
                           <Button type="button" size="sm" onClick={() => onPay([entry])}>
-                            {payVerb(entry.type)}
+                            {isScheduled(entry) ? 'Confirmar' : payVerb(entry.type)}
                           </Button>
                         ) : null}
                         <DropdownMenu>

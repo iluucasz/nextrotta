@@ -4,7 +4,7 @@ import { randomUUID } from 'crypto';
 import { recordAudit } from './audit';
 import { sql } from './db';
 import { brasiliaDateKey } from './formatters';
-import { buildEntryRows, cents, isDateKey, isMonthKey, PAYMENT_METHODS, type EntryInput, type ExpenseEntry, type ExpensePayment } from './expenses';
+import { buildEntryRows, cents, isDateKey, isMonthKey, PAYMENT_METHODS, type AttachmentKind, type EntryInput, type ExpenseAttachment, type ExpenseEntry, type ExpensePayment } from './expenses';
 
 export type Actor = { organizationId: string; userId: string; role: string; impersonationId?: string | null };
 
@@ -16,7 +16,7 @@ export class ExpenseError extends Error {
 
 const dateKey = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 
-function toEntry(row: Record<string, unknown>, payments: ExpensePayment[]): ExpenseEntry {
+function toEntry(row: Record<string, unknown>, payments: ExpensePayment[], attachments: ExpenseAttachment[]): ExpenseEntry {
   return {
     id: String(row.id),
     type: row.type === 'receivable' ? 'receivable' : 'payable',
@@ -37,28 +37,50 @@ function toEntry(row: Record<string, unknown>, payments: ExpensePayment[]): Expe
     installment_total: Number(row.installment_total ?? 1),
     is_recurring: Boolean(row.is_recurring),
     notes: (row.notes as string | null) ?? null,
+    scheduled_for: row.scheduled_for ? dateKey(row.scheduled_for) : null,
     payments,
+    attachments,
   };
 }
 
 const ENTRY_COLUMNS = `id, type, description, category, supplier, amount, due_date, competence_month, status, paid_amount, paid_at,
-  payment_method, payment_code, nature, series_id, installment_number, installment_total, is_recurring, notes`;
+  payment_method, payment_code, nature, series_id, installment_number, installment_total, is_recurring, notes, scheduled_for`;
 
 async function withPayments(rows: Array<Record<string, unknown>>): Promise<ExpenseEntry[]> {
   if (!rows.length) return [];
   const ids = rows.map((row) => String(row.id));
-  const payments = await sql.query(
-    `SELECT id, entry_id, amount, paid_at, method, note FROM financial_payments
-     WHERE entry_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY paid_at, created_at`,
-    [ids],
-  );
+  const [payments, files] = await Promise.all([
+    sql.query(
+      `SELECT id, entry_id, amount, paid_at, method, note FROM financial_payments
+       WHERE entry_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY paid_at, created_at`,
+      [ids],
+    ),
+    sql.query(
+      `SELECT id::text AS id, entry_id, kind, file_name, content_type, file_size, created_at FROM financial_attachments
+       WHERE entry_id = ANY($1::text[]) AND deleted_at IS NULL ORDER BY created_at`,
+      [ids],
+    ),
+  ]);
+  const filesByEntry = new Map<string, ExpenseAttachment[]>();
+  for (const file of files) {
+    const list = filesByEntry.get(String(file.entry_id)) ?? [];
+    list.push({
+      id: String(file.id),
+      kind: (['schedule', 'payment'].includes(String(file.kind)) ? file.kind : 'other') as AttachmentKind,
+      file_name: String(file.file_name),
+      content_type: (file.content_type as string | null) ?? null,
+      size: Number(file.file_size ?? 0),
+      created_at: file.created_at instanceof Date ? file.created_at.toISOString() : String(file.created_at),
+    });
+    filesByEntry.set(String(file.entry_id), list);
+  }
   const byEntry = new Map<string, ExpensePayment[]>();
   for (const payment of payments) {
     const list = byEntry.get(String(payment.entry_id)) ?? [];
     list.push({ id: String(payment.id), amount: cents(payment.amount), paid_at: dateKey(payment.paid_at), method: (payment.method as string | null) ?? null, note: (payment.note as string | null) ?? null });
     byEntry.set(String(payment.entry_id), list);
   }
-  return rows.map((row) => toEntry(row, byEntry.get(String(row.id)) ?? []));
+  return rows.map((row) => toEntry(row, byEntry.get(String(row.id)) ?? [], filesByEntry.get(String(row.id)) ?? []));
 }
 
 /** The bills due in [from, to], plus everything still open from before `from` (a late bill never drops off the screen). */
@@ -314,6 +336,100 @@ export async function payMany(actor: Actor, ids: string[], paidAt: string, metho
     }
   }
   return loadEntries(actor.organizationId, done);
+}
+
+// ------------------------------------------------------------------------------------------------ scheduled at the bank
+
+/**
+ * Marks an open bill to pay as scheduled at the bank for a day (and, if given, how it will be paid). It stays open:
+ * the money only counts as paid when someone confirms it with a payment.
+ */
+export async function scheduleEntry(actor: Actor, id: string, input: { scheduled_for: string; method: string | null }): Promise<ExpenseEntry> {
+  if (!isDateKey(input.scheduled_for)) throw new ExpenseError('Informe a data do agendamento.');
+  const method = PAYMENT_METHODS.some((item) => item.value === input.method) ? input.method : null;
+  const rows = await sql`
+    UPDATE financial_entries
+    SET scheduled_for = ${input.scheduled_for}, scheduled_at = NOW(), scheduled_by = ${actor.userId},
+        payment_method = COALESCE(${method}, payment_method), updated_at = NOW()
+    WHERE id = ${id} AND organization_id = ${actor.organizationId} AND deleted_at IS NULL AND type = 'payable' AND status = 'pending'
+    RETURNING id
+  `;
+  if (!rows.length) {
+    const [entry] = await loadEntries(actor.organizationId, [id]);
+    if (!entry) throw new ExpenseError('Conta não encontrada.', 404);
+    throw new ExpenseError(entry.type === 'receivable' ? 'Só uma conta a pagar pode ser agendada.' : 'Esta conta já está paga.', 409);
+  }
+  await audit(actor, 'expense.scheduled', id, { scheduled_for: input.scheduled_for, method });
+  const [entry] = await loadEntries(actor.organizationId, [id]);
+  return entry;
+}
+
+/** Takes the scheduling off (the bank did not pay it, or it was a mistake): the bill goes back to its due date. */
+export async function unscheduleEntry(actor: Actor, id: string): Promise<ExpenseEntry> {
+  const rows = await sql`
+    UPDATE financial_entries SET scheduled_for = NULL, scheduled_at = NULL, scheduled_by = NULL, updated_at = NOW()
+    WHERE id = ${id} AND organization_id = ${actor.organizationId} AND deleted_at IS NULL AND scheduled_for IS NOT NULL
+    RETURNING id
+  `;
+  if (!rows.length) throw new ExpenseError('Esta conta não está agendada.', 404);
+  await audit(actor, 'expense.unscheduled', id, {});
+  const [entry] = await loadEntries(actor.organizationId, [id]);
+  return entry;
+}
+
+// ------------------------------------------------------------------------------------------------ attachments
+
+/** Records a file already stored in the private Blob store against a bill of the company. */
+export async function addAttachment(
+  actor: Actor,
+  entryId: string,
+  file: { kind: AttachmentKind; file_name: string; content_type: string | null; size: number; url: string },
+): Promise<ExpenseEntry> {
+  const inserted = await sql`
+    INSERT INTO financial_attachments (organization_id, entry_id, kind, file_name, content_type, file_size, url, created_by)
+    SELECT ${actor.organizationId}, e.id, ${file.kind}, ${file.file_name.slice(0, 200)}, ${file.content_type}, ${file.size}, ${file.url}, ${actor.userId}
+    FROM financial_entries e
+    WHERE e.id = ${entryId} AND e.organization_id = ${actor.organizationId} AND e.deleted_at IS NULL
+    RETURNING id
+  `;
+  if (!inserted.length) throw new ExpenseError('Conta não encontrada.', 404);
+  await audit(actor, 'expense.attachment_added', entryId, { kind: file.kind, file_name: file.file_name, size: file.size });
+  const [entry] = await loadEntries(actor.organizationId, [entryId]);
+  return entry;
+}
+
+/** Whether a bill of the company exists (before storing a file for it). */
+export async function entryExists(organizationId: string, entryId: string) {
+  const rows = await sql`SELECT 1 FROM financial_entries WHERE id = ${entryId} AND organization_id = ${organizationId} AND deleted_at IS NULL`;
+  return rows.length > 0;
+}
+
+const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+
+/** Where one attachment of the company is stored, to serve it (null when it is not theirs or was removed). */
+export async function findAttachment(organizationId: string, attachmentId: string) {
+  if (!isUuid(attachmentId)) return null;
+  const rows = await sql`
+    SELECT a.url, a.file_name, a.content_type FROM financial_attachments a
+    JOIN financial_entries e ON e.id = a.entry_id AND e.organization_id = a.organization_id
+    WHERE a.id = ${attachmentId}::uuid AND a.organization_id = ${organizationId} AND a.deleted_at IS NULL AND e.deleted_at IS NULL
+  `;
+  return rows[0] ? { url: String(rows[0].url), fileName: String(rows[0].file_name), contentType: (rows[0].content_type as string | null) ?? null } : null;
+}
+
+/** Takes a file off a bill. Only marked removed: the file is kept (and still counts in the storage) and can be restored. */
+export async function archiveAttachment(actor: Actor, attachmentId: string): Promise<ExpenseEntry> {
+  if (!isUuid(attachmentId)) throw new ExpenseError('Anexo não encontrado.', 404);
+  const rows = await sql`
+    UPDATE financial_attachments SET deleted_at = NOW(), deleted_by = ${actor.userId}
+    WHERE id = ${attachmentId}::uuid AND organization_id = ${actor.organizationId} AND deleted_at IS NULL
+    RETURNING entry_id, file_name
+  `;
+  if (!rows.length) throw new ExpenseError('Anexo não encontrado.', 404);
+  const entryId = String(rows[0].entry_id);
+  await audit(actor, 'expense.attachment_removed', entryId, { file_name: String(rows[0].file_name) });
+  const [entry] = await loadEntries(actor.organizationId, [entryId]);
+  return entry;
 }
 
 export async function listBudgets(organizationId: string): Promise<Array<{ category: string; amount: number }>> {

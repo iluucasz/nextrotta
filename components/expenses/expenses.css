@@ -304,12 +304,20 @@
 }
 .mg-dashboard .ex-chips {
   display: inline-flex;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 4px;
   gap: 2px;
   border-radius: 12px;
   background: var(--secondary);
 }
+.mg-dashboard .ex-chips::-webkit-scrollbar {
+  display: none;
+}
 .mg-dashboard .ex-chips button {
+  flex: none;
+  white-space: nowrap;
   height: 34px;
   padding: 0 13px;
   border: 0;
@@ -546,4 +554,27 @@
   background: none;
   color: #bdb6fb;
   font-weight: 600;
+}
+
+/* scheduled at the bank (yellow): the row's line, its group title, the calendar chip and the row buttons */
+.mg-dashboard .ex-row-main small.scheduled {
+  color: #854d0e;
+  font-weight: 600;
+}
+.mg-dashboard .ex-group-title.scheduled {
+  color: #854d0e;
+}
+.mg-dashboard .ex-chip.scheduled {
+  background: #fef9c3;
+  color: #713f12;
+}
+.mg-dashboard .ex-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 640px) {
+  .mg-dashboard .ex-hide-sm {
+    display: none;
+  }
 }

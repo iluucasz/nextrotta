@@ -17,6 +17,27 @@ export const PAYMENT_METHODS: Array<{ value: PaymentMethod; label: string }> = [
 
 export type ExpensePayment = { id: string; amount: number; paid_at: string; method: string | null; note: string | null };
 
+/** A file kept with a bill: the receipt of the scheduling at the bank, of the payment, the invoice. */
+export type AttachmentKind = 'schedule' | 'payment' | 'other';
+export type ExpenseAttachment = { id: string; kind: AttachmentKind; file_name: string; content_type: string | null; size: number; created_at: string };
+
+export const ATTACHMENT_KINDS: Array<{ value: AttachmentKind; label: string }> = [
+  { value: 'schedule', label: 'Comprovante de agendamento' },
+  { value: 'payment', label: 'Comprovante de pagamento' },
+  { value: 'other', label: 'Outro' },
+];
+
+/** What a bill may carry: a PDF or a photo/print of the receipt. 4,4 MB is the most one request takes on Vercel. */
+export const ATTACHMENT_TYPES = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+export const ATTACHMENT_MAX_BYTES = Math.floor(4.4 * 1024 * 1024);
+
+export function attachmentProblem(file: { type: string; size: number }): string | null {
+  if (!ATTACHMENT_TYPES.includes((file.type || '').toLowerCase())) return 'Envie um PDF ou uma imagem (PNG, JPG, WEBP).';
+  if (file.size <= 0) return 'O arquivo está vazio.';
+  if (file.size > ATTACHMENT_MAX_BYTES) return 'O arquivo passa de 4,4 MB. Diminua e envie de novo.';
+  return null;
+}
+
 export type ExpenseEntry = {
   id: string;
   type: EntryType;
@@ -37,7 +58,10 @@ export type ExpenseEntry = {
   installment_total: number;
   is_recurring: boolean;
   notes: string | null;
+  /** The day the payment was scheduled at the bank (open bills only mean something with it). */
+  scheduled_for: string | null;
   payments: ExpensePayment[];
+  attachments: ExpenseAttachment[];
 };
 
 export const cents = (value: unknown): number => {
@@ -86,13 +110,22 @@ export function lastDayOfMonth(month: string) {
 
 // ------------------------------------------------------------------------------------------------ state
 
-export type EntryState = 'paid' | 'overdue' | 'due_today' | 'partial' | 'upcoming';
+export type EntryState = 'paid' | 'scheduled' | 'overdue' | 'due_today' | 'partial' | 'upcoming';
 
 export const remainingOf = (entry: Pick<ExpenseEntry, 'amount' | 'paid_amount'>) => Math.max(0, cents(entry.amount - entry.paid_amount));
 
-/** Where a bill stands today. Overdue wins over partial: a half-paid bill past its date still needs attention. */
-export function entryState(entry: Pick<ExpenseEntry, 'amount' | 'paid_amount' | 'due_date'>, today: string): EntryState {
+type StateFields = Pick<ExpenseEntry, 'amount' | 'paid_amount' | 'due_date'> & Partial<Pick<ExpenseEntry, 'type' | 'scheduled_for'>>;
+
+/** A bill to pay, still open, that was already scheduled at the bank: nobody needs to act on it but to confirm it later. */
+export const isScheduled = (entry: StateFields) => entry.type !== 'receivable' && Boolean(entry.scheduled_for) && remainingOf(entry) > 0;
+
+/**
+ * Where a bill stands today. Scheduled wins over late (the money is on its way); overdue wins over partial: a
+ * half-paid bill past its date still needs attention.
+ */
+export function entryState(entry: StateFields, today: string): EntryState {
   if (remainingOf(entry) <= 0) return 'paid';
+  if (isScheduled(entry)) return 'scheduled';
   if (entry.due_date < today) return 'overdue';
   if (entry.due_date === today) return 'due_today';
   return entry.paid_amount > 0 ? 'partial' : 'upcoming';
@@ -105,6 +138,12 @@ export function dueLabel(due: string, today: string) {
   if (days === 1) return 'vence amanhã';
   if (days > 1) return `vence em ${days} dias`;
   return days === -1 ? 'venceu ontem' : `venceu há ${-days} dias`;
+}
+
+/** "agendada para 08/12", or "agendada para 05/12 · confira no banco" once the day has come. */
+export function scheduleLabel(scheduledFor: string, today: string) {
+  const day = `${scheduledFor.slice(8, 10)}/${scheduledFor.slice(5, 7)}`;
+  return scheduledFor <= today ? `agendada para ${day} · confira no banco` : `agendada para ${day}`;
 }
 
 // ------------------------------------------------------------------------------------------------ aggregates
@@ -123,6 +162,7 @@ export function agingOfOverdue(entries: ExpenseEntry[], today: string, type: Ent
     { key: '60+', label: 'Mais de 60 dias', from: 61, to: Number.POSITIVE_INFINITY, total: 0, count: 0 },
   ];
   for (const entry of openEntries(entries, type)) {
+    if (isScheduled(entry)) continue;
     const late = daysBetween(entry.due_date, today);
     if (late < 1) continue;
     const bucket = buckets.find((item) => late >= item.from && late <= item.to);
@@ -139,19 +179,26 @@ export type Urgency = {
   today: ExpenseEntry[];
   week: ExpenseEntry[];
   later: ExpenseEntry[];
+  /** Already scheduled at the bank, by the scheduled day: only to confirm once the day comes. */
+  scheduled: ExpenseEntry[];
 };
 
 /** Open items by urgency, soonest first: late, due today, the next 7 days, and after that (up to `horizon` days). */
 export function groupByUrgency(entries: ExpenseEntry[], today: string, horizon = 30): Urgency {
   const open = entries.filter((entry) => remainingOf(entry) > 0).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.description.localeCompare(b.description, 'pt-BR'));
-  const result: Urgency = { overdue: [], today: [], week: [], later: [] };
+  const result: Urgency = { overdue: [], today: [], week: [], later: [], scheduled: [] };
   for (const entry of open) {
+    if (isScheduled(entry)) {
+      result.scheduled.push(entry);
+      continue;
+    }
     const days = daysBetween(today, entry.due_date);
     if (days < 0) result.overdue.push(entry);
     else if (days === 0) result.today.push(entry);
     else if (days <= 7) result.week.push(entry);
     else if (days <= horizon) result.later.push(entry);
   }
+  result.scheduled.sort((a, b) => String(a.scheduled_for).localeCompare(String(b.scheduled_for)) || a.description.localeCompare(b.description, 'pt-BR'));
   return result;
 }
 
@@ -173,14 +220,16 @@ export type CashForecast = { overdue: { payable: number; receivable: number }; w
  * is counted up front (it is owed now), so the balance never hides a bill that was missed.
  */
 export function cashForecast(entries: ExpenseEntry[], today: string, weeks = 8): CashForecast {
-  const overduePayable = sumRemaining(openEntries(entries, 'payable').filter((entry) => entry.due_date < today));
-  const overdueReceivable = sumRemaining(openEntries(entries, 'receivable').filter((entry) => entry.due_date < today));
+  // A scheduled bill leaves on the day the bank pays it (today, if that day passed and it was not confirmed yet), never as late.
+  const dayOf = (entry: ExpenseEntry) => (isScheduled(entry) ? (String(entry.scheduled_for) < today ? today : String(entry.scheduled_for)) : entry.due_date);
+  const overduePayable = sumRemaining(openEntries(entries, 'payable').filter((entry) => dayOf(entry) < today));
+  const overdueReceivable = sumRemaining(openEntries(entries, 'receivable').filter((entry) => dayOf(entry) < today));
   let balance = cents(overdueReceivable - overduePayable);
 
   const result: WeekForecast[] = Array.from({ length: weeks }, (_, index) => {
     const start = addDays(today, index * 7);
     const end = addDays(start, 6);
-    const within = (entry: ExpenseEntry) => entry.due_date >= start && entry.due_date <= end;
+    const within = (entry: ExpenseEntry) => dayOf(entry) >= start && dayOf(entry) <= end;
     const payable = sumRemaining(openEntries(entries, 'payable').filter(within));
     const receivable = sumRemaining(openEntries(entries, 'receivable').filter(within));
     balance = cents(balance + receivable - payable);
@@ -354,7 +403,7 @@ export function parseEntryInput(payload: Record<string, unknown>): { entry: Entr
   };
 }
 
-export type NewEntryRow = Omit<ExpenseEntry, 'id' | 'payments' | 'paid_amount' | 'status' | 'paid_at'> & { due_date: string };
+export type NewEntryRow = Omit<ExpenseEntry, 'id' | 'payments' | 'attachments' | 'scheduled_for' | 'paid_amount' | 'status' | 'paid_at'> & { due_date: string };
 
 /** The rows one form creates: one bill, N installments (the total split), or N monthly repetitions. */
 export function buildEntryRows(input: EntryInput): NewEntryRow[] {
@@ -389,7 +438,7 @@ export function buildEntryRows(input: EntryInput): NewEntryRow[] {
 export type AccountFilters = {
   query: string;
   type: EntryType | 'all';
-  state: 'all' | 'open' | 'overdue' | 'paid';
+  state: 'all' | 'open' | 'overdue' | 'scheduled' | 'paid';
   category: string;
   /** null = every month */
   month: string | null;
@@ -408,6 +457,7 @@ export function filterEntries(entries: ExpenseEntry[], filters: AccountFilters, 
       if (filters.state === 'paid' && state !== 'paid') return false;
       if (filters.state === 'open' && state === 'paid') return false;
       if (filters.state === 'overdue' && state !== 'overdue') return false;
+      if (filters.state === 'scheduled' && state !== 'scheduled') return false;
       if (query && !fold(`${entry.description} ${entry.supplier ?? ''} ${entry.category} ${entry.notes ?? ''}`).includes(query)) return false;
       return true;
     })

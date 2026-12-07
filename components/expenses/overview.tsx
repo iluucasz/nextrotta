@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { ArrowRight, CalendarCheck, Wallet } from 'lucide-react';
+import { ArrowRight, CalendarCheck, CalendarClock, Wallet } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Button } from '@/components/ui/button';
 import { ChartEmpty, chartAxis, chartTooltipStyle, compactCurrency, Delta, Legend, Panel } from '@/components/management-ui';
@@ -15,6 +15,7 @@ import {
   openWithin,
   paidInMonth,
   remainingOf,
+  scheduleLabel,
   shiftMonth,
   spendingByCategory,
   type ExpenseEntry,
@@ -22,7 +23,7 @@ import {
 import { formatCurrency } from '@/lib/formatters';
 import { CHART_COLORS as COLORS } from '@/lib/chart-theme';
 import { cn } from '@/lib/utils';
-import { monthLabel, monthName, payVerb, shortDate } from './ui';
+import { monthLabel, monthName, payVerb, SCHEDULE_BUTTON, shortDate } from './ui';
 import type { Budget } from './use-expenses';
 
 const LIMIT = 6;
@@ -35,14 +36,27 @@ function groupTotals(entries: ExpenseEntry[]) {
   return [payable ? `A pagar ${formatCurrency(payable)}` : '', receivable ? `A receber ${formatCurrency(receivable)}` : ''].filter(Boolean).join(' · ');
 }
 
-function BillRow({ entry, today, onOpen, onPay }: { entry: ExpenseEntry; today: string; onOpen: (entry: ExpenseEntry) => void; onPay: (entry: ExpenseEntry) => void }) {
-  const late = entry.due_date < today;
+function BillRow({
+  entry,
+  today,
+  onOpen,
+  onPay,
+  onSchedule,
+}: {
+  entry: ExpenseEntry;
+  today: string;
+  onOpen: (entry: ExpenseEntry) => void;
+  onPay: (entry: ExpenseEntry) => void;
+  onSchedule: (entry: ExpenseEntry) => void;
+}) {
+  const scheduled = Boolean(entry.scheduled_for) && entry.type === 'payable';
+  const late = !scheduled && entry.due_date < today;
   return (
     <div className="ex-row">
       <button type="button" className="ex-row-main" onClick={() => onOpen(entry)}>
         <strong>{entry.description}</strong>
-        <small className={late ? 'late' : ''}>
-          {dueLabel(entry.due_date, today)} · {shortDate(entry.due_date)}
+        <small className={late ? 'late' : scheduled ? 'scheduled' : ''}>
+          {scheduled && entry.scheduled_for ? scheduleLabel(entry.scheduled_for, today) : `${dueLabel(entry.due_date, today)} · ${shortDate(entry.due_date)}`}
           {entry.supplier ? ` · ${entry.supplier}` : ` · ${entry.category}`}
         </small>
       </button>
@@ -51,9 +65,17 @@ function BillRow({ entry, today, onOpen, onPay }: { entry: ExpenseEntry; today: 
         {formatCurrency(remainingOf(entry))}
         {entry.paid_amount > 0 ? <small>de {formatCurrency(entry.amount)}</small> : null}
       </span>
-      <Button type="button" size="sm" onClick={() => onPay(entry)}>
-        {payVerb(entry.type)}
-      </Button>
+      <span className="ex-row-actions">
+        {entry.type === 'payable' && !scheduled ? (
+          <Button type="button" size="sm" variant="outline" className={SCHEDULE_BUTTON} onClick={() => onSchedule(entry)} aria-label={`Agendar ${entry.description}`}>
+            <CalendarClock className="h-4 w-4" />
+            <span className="ex-hide-sm">Agendar</span>
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" onClick={() => onPay(entry)}>
+          {scheduled ? 'Confirmar' : payVerb(entry.type)}
+        </Button>
+      </span>
     </div>
   );
 }
@@ -70,6 +92,7 @@ export function Overview({
   onOpen,
   onPay,
   onPayAll,
+  onSchedule,
   onGo,
 }: {
   entries: ExpenseEntry[];
@@ -79,6 +102,7 @@ export function Overview({
   onOpen: (entry: ExpenseEntry) => void;
   onPay: (entry: ExpenseEntry) => void;
   onPayAll: (entries: ExpenseEntry[]) => void;
+  onSchedule: (entry: ExpenseEntry) => void;
   onGo: (tab: 'contas' | 'calendario' | 'orcamento', filter?: 'overdue') => void;
 }) {
   const previousMonth = shiftMonth(month, -1);
@@ -128,13 +152,19 @@ export function Overview({
     saldo: week.balance,
   }));
   const hasForecast = chart.some((week) => week.pagar || week.receber) || data.forecast.overdue.payable || data.forecast.overdue.receivable;
-  const nothingOpen = !data.urgency.overdue.length && !data.urgency.today.length && !data.urgency.week.length && !data.urgency.later.length;
+  const toConfirm = data.urgency.scheduled.filter((entry) => String(entry.scheduled_for) <= today);
+  const scheduledLater = data.urgency.scheduled.filter((entry) => String(entry.scheduled_for) > today);
+  const openCount = data.urgency.overdue.length + data.urgency.today.length + data.urgency.week.length + data.urgency.later.length + data.urgency.scheduled.length;
+  const nothingOpen = openCount === 0;
 
-  const groups: Array<{ key: string; title: string; entries: ExpenseEntry[]; tone?: 'danger' }> = [
+  // Scheduled bills need nobody until their day: then they come right after today's, to be checked at the bank.
+  const groups: Array<{ key: string; title: string; entries: ExpenseEntry[]; tone?: 'danger' | 'scheduled' }> = [
     { key: 'overdue', title: 'Atrasadas', entries: data.urgency.overdue, tone: 'danger' },
     { key: 'today', title: 'Vencem hoje', entries: data.urgency.today },
+    { key: 'confirm', title: 'Agendadas: confira no banco', entries: toConfirm, tone: 'scheduled' },
     { key: 'week', title: 'Nos próximos 7 dias', entries: data.urgency.week },
     { key: 'later', title: 'Até 30 dias', entries: data.urgency.later },
+    { key: 'scheduled', title: 'Agendadas', entries: scheduledLater, tone: 'scheduled' },
   ];
   let remainingSlots = LIMIT;
 
@@ -220,12 +250,12 @@ export function Overview({
                         <span>{groupTotals(group.entries)}</span>
                       </div>
                       {shown.map((entry) => (
-                        <BillRow key={entry.id} entry={entry} today={today} onOpen={onOpen} onPay={onPay} />
+                        <BillRow key={entry.id} entry={entry} today={today} onOpen={onOpen} onPay={onPay} onSchedule={onSchedule} />
                       ))}
                     </div>
                   );
                 })}
-                {data.urgency.overdue.length + data.urgency.today.length + data.urgency.week.length + data.urgency.later.length > LIMIT ? (
+                {openCount > LIMIT ? (
                   <button type="button" className="ex-more" onClick={() => onGo('contas')}>
                     Ver todas as contas em aberto <ArrowRight size={14} style={{ display: 'inline', verticalAlign: '-2px' }} />
                   </button>

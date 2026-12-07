@@ -1,15 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import { Copy, CopyPlus, Pencil, Trash2, Undo2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CalendarClock, Copy, CopyPlus, ExternalLink, FileText, ImageIcon, Paperclip, Pencil, Trash2, Undo2 } from 'lucide-react';
 import { StatusBadge } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MODAL_BODY_CLASS, MODAL_DESCRIPTION_CLASS, MODAL_FOOTER_CLASS, MODAL_HEADER_CLASS, MODAL_TITLE_CLASS, ModalNotice, ModalSection } from '@/components/modal-kit';
-import { dueLabel, entryState, methodLabel, remainingOf, type ExpenseEntry } from '@/lib/expenses';
+import { ATTACHMENT_KINDS, ATTACHMENT_TYPES, attachmentProblem, dueLabel, entryState, isScheduled, methodLabel, remainingOf, type ExpenseEntry } from '@/lib/expenses';
 import { formatCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
-import { fullDate, monthLabel, payVerb, StateBadge } from './ui';
+import { fullDate, monthLabel, payVerb, SCHEDULE_BUTTON, StateBadge } from './ui';
 import type { ExpensesApi, SeriesScope } from './use-expenses';
 
 function Line({ label, children }: { label: string; children: React.ReactNode }) {
@@ -30,6 +30,7 @@ export function DetailDialog({
   onClose,
   onEdit,
   onPay,
+  onSchedule,
   onDuplicate,
   onDelete,
   onOpen,
@@ -42,6 +43,7 @@ export function DetailDialog({
   onClose: () => void;
   onEdit: () => void;
   onPay: () => void;
+  onSchedule: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onOpen: (entry: ExpenseEntry) => void;
@@ -51,6 +53,8 @@ export function DetailDialog({
   const [busy, setBusy] = useState(false);
   const open = remainingOf(entry);
   const state = entryState(entry, today);
+  const scheduled = isScheduled(entry);
+  const fileInput = useRef<HTMLInputElement>(null);
   const series = entry.series_id ? all.filter((item) => item.series_id === entry.series_id).sort((a, b) => a.installment_number - b.installment_number) : [];
 
   async function copy(text: string, message: string) {
@@ -71,6 +75,51 @@ export function DetailDialog({
       onNotice('Pagamento desfeito.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Não foi possível desfazer.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unschedule() {
+    if (!window.confirm('Tirar o agendamento? A conta volta a contar pelo vencimento.')) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.unschedule(entry.id);
+      onNotice('Agendamento tirado.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível tirar o agendamento.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function attach(file: File | null) {
+    if (!file) return;
+    const problem = attachmentProblem({ type: file.type, size: file.size });
+    if (problem) return setError(problem);
+    setBusy(true);
+    setError('');
+    try {
+      // What the file most likely is, from where the bill stands: the receipt of the scheduling, of the payment, or other.
+      await api.attach(entry.id, file, scheduled ? 'schedule' : entry.paid_amount > 0 ? 'payment' : 'other');
+      onNotice('Arquivo anexado.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível anexar.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeFile(attachmentId: string, name: string) {
+    if (!window.confirm(`Tirar "${name}" desta conta?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.removeAttachment(attachmentId);
+      onNotice('Arquivo tirado da conta.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Não foi possível tirar o arquivo.');
     } finally {
       setBusy(false);
     }
@@ -100,8 +149,19 @@ export function DetailDialog({
             {open > 0 && entry.paid_amount > 0 ? <Line label="Falta">{formatCurrency(open)}</Line> : null}
             <Line label="Vencimento">
               {fullDate(entry.due_date)}
-              {open > 0 ? <span className={cn('ml-2 text-xs font-normal', state === 'overdue' ? 'text-rose-700' : 'text-muted-foreground')}>{dueLabel(entry.due_date, today)}</span> : null}
+              {open > 0 && !scheduled ? <span className={cn('ml-2 text-xs font-normal', state === 'overdue' ? 'text-rose-700' : 'text-muted-foreground')}>{dueLabel(entry.due_date, today)}</span> : null}
             </Line>
+            {scheduled && entry.scheduled_for ? (
+              <Line label="Agendada para">
+                <span className="inline-flex flex-wrap items-center justify-end gap-x-2">
+                  {fullDate(entry.scheduled_for)}
+                  {entry.scheduled_for <= today ? <span className="text-xs font-normal text-yellow-800">confira no banco</span> : null}
+                  <button type="button" className="text-xs font-normal text-muted-foreground underline-offset-2 hover:underline" onClick={unschedule} disabled={busy}>
+                    Tirar agendamento
+                  </button>
+                </span>
+              </Line>
+            ) : null}
             <Line label="Competência">{monthLabel(entry.competence_month)}</Line>
             <Line label="Tipo de custo">{entry.nature === 'fixed' ? 'Fixo' : 'Variável'}</Line>
             {entry.payment_method ? <Line label="Forma de pagamento">{methodLabel(entry.payment_method)}</Line> : null}
@@ -151,6 +211,54 @@ export function DetailDialog({
             )}
           </ModalSection>
 
+          <ModalSection
+            title="Anexos"
+            help="Comprovante do agendamento, do pagamento, a nota. PDF ou imagem, até 4,4 MB. Fica guardado com a conta e conta no armazenamento do plano."
+          >
+            <input
+              ref={fileInput}
+              type="file"
+              accept={ATTACHMENT_TYPES.join(',')}
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="Anexar arquivo"
+              onChange={(event) => {
+                void attach(event.target.files?.[0] ?? null);
+                event.target.value = '';
+              }}
+            />
+            {entry.attachments.length ? (
+              <ul className="mb-2 divide-y divide-border">
+                {entry.attachments.map((file) => {
+                  const Icon = file.content_type?.startsWith('image/') ? ImageIcon : FileText;
+                  return (
+                    <li key={file.id} className="flex items-center gap-3 py-2 text-sm">
+                      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <a href={`/api/despesas/anexos/${file.id}`} target="_blank" rel="noreferrer" className="min-w-0 flex-1 hover:text-primary">
+                        <span className="block truncate font-medium">{file.file_name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {ATTACHMENT_KINDS.find((kind) => kind.value === file.kind)?.label} · {fullDate(file.created_at.slice(0, 10))}
+                        </span>
+                      </a>
+                      <Button asChild type="button" size="icon-sm" variant="ghost" aria-label={`Abrir ${file.file_name}`}>
+                        <a href={`/api/despesas/anexos/${file.id}`} target="_blank" rel="noreferrer">
+                          <ExternalLink className="h-4 w-4" />
+                        </a>
+                      </Button>
+                      <Button type="button" size="icon-sm" variant="ghost" aria-label={`Tirar ${file.file_name}`} onClick={() => removeFile(file.id, file.file_name)} disabled={busy}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : null}
+            <Button type="button" size="sm" variant="outline" onClick={() => fileInput.current?.click()} disabled={busy}>
+              <Paperclip className="h-4 w-4" />
+              Anexar arquivo
+            </Button>
+          </ModalSection>
+
           {series.length > 1 ? (
             <ModalSection title="Outras contas desta série">
               <ul className="divide-y divide-border">
@@ -187,7 +295,19 @@ export function DetailDialog({
               Excluir
             </Button>
           </div>
-          {open > 0 ? <Button type="button" onClick={onPay}>{payVerb(entry.type)}</Button> : null}
+          {open > 0 ? (
+            <div className="grid gap-2 sm:flex">
+              {entry.type === 'payable' ? (
+                <Button type="button" variant="outline" onClick={onSchedule} className={SCHEDULE_BUTTON}>
+                  <CalendarClock className="h-4 w-4" />
+                  {scheduled ? 'Mudar agendamento' : 'Agendar'}
+                </Button>
+              ) : null}
+              <Button type="button" onClick={onPay}>
+                {scheduled ? 'Confirmar pagamento' : payVerb(entry.type)}
+              </Button>
+            </div>
+          ) : null}
         </DialogFooter>
       </DialogContent>
     </Dialog>

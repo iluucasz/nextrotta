@@ -54,6 +54,7 @@ const TRASH_TABLES: Record<string, { label: string; summary: string; technician:
   discounts: { label: 'Descontos', summary: `concat_ws(' · ', t.type, t.competence_month, 'R$ ' || t.amount)`, technician: true },
   financial_entries: { label: 'Lançamentos financeiros', summary: `concat_ws(' · ', t.description, 'R$ ' || t.amount, to_char(t.due_date, 'DD/MM/YYYY'))`, technician: false },
   library_documents: { label: 'Documentos', summary: `concat_ws(' · ', t.title, t.file_name)`, technician: false },
+  financial_attachments: { label: 'Anexos de contas', summary: `t.file_name`, technician: false },
 };
 
 /** Everything archived in the organization, newest first. */

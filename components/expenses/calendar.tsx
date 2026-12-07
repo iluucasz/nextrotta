@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Panel } from '@/components/management-ui';
-import { calendarMonth, cents, entryState, remainingOf, type ExpenseEntry } from '@/lib/expenses';
+import { calendarMonth, cents, entryState, isScheduled, remainingOf, scheduleLabel, type ExpenseEntry } from '@/lib/expenses';
 import { formatCurrency } from '@/lib/formatters';
 import { cn } from '@/lib/utils';
 import { fullDate, payVerb } from './ui';
@@ -61,13 +61,14 @@ export function Calendar({ entries, today, month, onOpen, onPay, onNew }: { entr
                 <div className="ex-row" key={entry.id} style={{ gridTemplateColumns: 'minmax(0, 1fr) auto' }}>
                   <button type="button" className="ex-row-main" onClick={() => onOpen(entry)}>
                     <strong>{entry.description}</strong>
-                    <small>
+                    <small className={isScheduled(entry) ? 'scheduled' : ''}>
                       {entry.type === 'receivable' ? 'A receber' : entry.category} · {formatCurrency(entry.amount)}
+                      {isScheduled(entry) && entry.scheduled_for ? ` · ${scheduleLabel(entry.scheduled_for, today)}` : ''}
                     </small>
                   </button>
                   {remainingOf(entry) > 0 ? (
                     <Button type="button" size="sm" onClick={() => onPay(entry)}>
-                      {payVerb(entry.type)}
+                      {isScheduled(entry) ? 'Confirmar' : payVerb(entry.type)}
                     </Button>
                   ) : (
                     <span className="text-sm text-muted-foreground">{entry.type === 'payable' ? 'Paga' : 'Recebida'}</span>
@@ -99,6 +100,10 @@ function Legend() {
       <span>
         <i style={{ background: '#eef0ff', boxShadow: 'inset 0 0 0 1.5px #a9adf0' }} />
         A vencer
+      </span>
+      <span>
+        <i style={{ background: '#fef9c3', boxShadow: 'inset 0 0 0 1.5px #e5c84a' }} />
+        Agendada
       </span>
       <span>
         <i style={{ background: '#e3f5ec', boxShadow: 'inset 0 0 0 1.5px #85cba6' }} />

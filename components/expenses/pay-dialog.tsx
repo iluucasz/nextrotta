@@ -23,7 +23,8 @@ export function PayDialog({ entries, today, api, onClose, onDone }: { entries: E
   const open = cents(entries.reduce((total, entry) => total + remainingOf(entry), 0));
 
   const [amount, setAmount] = useState(() => amountText(single ? remainingOf(single) : 0));
-  const [paidAt, setPaidAt] = useState(today);
+  // A scheduled bill is confirmed on the day it was scheduled for (if that day has come).
+  const [paidAt, setPaidAt] = useState(() => (single && !many && single.scheduled_for && single.scheduled_for <= today ? single.scheduled_for : today));
   const [method, setMethod] = useState(() => (single?.payment_method ?? '') as string);
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,7 +59,7 @@ export function PayDialog({ entries, today, api, onClose, onDone }: { entries: E
     <Dialog open onOpenChange={(value) => !value && !saving && onClose()}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className={MODAL_HEADER_CLASS}>
-          <DialogTitle className={MODAL_TITLE_CLASS}>{many ? `Dar baixa em ${entries.length} contas` : receiving ? 'Registrar recebimento' : 'Dar baixa na conta'}</DialogTitle>
+          <DialogTitle className={MODAL_TITLE_CLASS}>{many ? `Dar baixa em ${entries.length} contas` : receiving ? 'Registrar recebimento' : single.scheduled_for ? 'Confirmar pagamento agendado' : 'Dar baixa na conta'}</DialogTitle>
           <DialogDescription className={MODAL_DESCRIPTION_CLASS}>
             {many ? 'Cada conta é baixada pelo que ainda falta nela.' : `${single.description}${single.supplier ? ` · ${single.supplier}` : ''}`}
           </DialogDescription>

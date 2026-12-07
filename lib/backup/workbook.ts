@@ -166,11 +166,21 @@ export const SPECS: Spec[] = [
       { header: 'Valor pago', key: 'paid_amount', kind: 'money' }, { header: 'Pago em', key: 'paid_at', kind: 'date' }, { header: 'Situação', key: 'status', words: { pending: 'Pendente', paid: 'Paga', partial: 'Paga em parte', canceled: 'Cancelada' } },
       { header: 'Forma de pagamento', key: 'payment_method' }, { header: 'Código de pagamento', key: 'payment_code', width: 30 }, { header: 'Natureza', key: 'nature' }, { header: 'Competência', key: 'competence_month', kind: 'month' },
       { header: 'Parcela', get: (row) => (row.installment_total ? `${row.installment_number ?? 1}/${row.installment_total}` : '') }, { header: 'Recorrente', key: 'is_recurring', kind: 'bool' }, { header: 'Observações', key: 'notes', width: 40 },
+      { header: 'Agendada para', key: 'scheduled_for', kind: 'date' },
     ],
   },
   {
     table: 'financial_payments', sheet: 'Pagamentos de contas', group: 'finance', about: 'Cada pagamento feito em uma conta.', newestBy: 'paid_at',
     columns: [{ header: 'Pago em', key: 'paid_at', kind: 'date' }, { header: 'Conta', get: (row, context) => context.entry(row.entry_id), width: 44 }, { header: 'Valor', key: 'amount', kind: 'money' }, { header: 'Forma', key: 'method' }, { header: 'Observação', key: 'note', width: 40 }, created],
+  },
+  {
+    table: 'financial_attachments', sheet: 'Anexos de contas', group: 'finance', about: 'Os arquivos guardados nas contas, como comprovantes (ficam no sistema e são privados).', newestBy: 'created_at',
+    columns: [
+      { header: 'Conta', get: (row, context) => context.entry(row.entry_id), width: 44 },
+      { header: 'Tipo', key: 'kind', words: { schedule: 'Comprovante de agendamento', payment: 'Comprovante de pagamento', other: 'Outro' } },
+      { header: 'Arquivo', key: 'file_name', width: 40 },
+      created,
+    ],
   },
   {
     table: 'finance_budgets', sheet: 'Orçamentos', group: 'finance', about: 'O orçamento mensal de cada categoria de despesa.',

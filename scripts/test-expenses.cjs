@@ -18,7 +18,8 @@ const TODAY = '2026-10-31';
 const entry = (patch) => ({
   id: String(Math.random()), type: 'payable', description: 'Conta', category: 'Aluguel', supplier: null, amount: 100, paid_amount: 0,
   due_date: TODAY, competence_month: TODAY.slice(0, 7), status: 'pending', paid_at: null, payment_method: null, payment_code: null,
-  nature: 'variable', series_id: null, installment_number: 1, installment_total: 1, is_recurring: false, notes: null, payments: [], ...patch,
+  nature: 'variable', series_id: null, installment_number: 1, installment_total: 1, is_recurring: false, notes: null, payments: [],
+  scheduled_for: null, attachments: [], ...patch,
 });
 
 test('dates: months never spill over and weeks are exact', () => {
@@ -247,4 +248,44 @@ test('the competence column: Excel turns a typed "06/2026" into a date shown as 
   assert.equal(row.values.competence_month, '2026-06');
   const [text] = imp.parseImportRows([{ Tipo: 'A pagar', 'Descrição': 'FJTS', Valor: 100, Vencimento: '01/06/2026', 'Competência': 'jun/26' }]);
   assert.equal(text.problem, null);
+});
+
+test('scheduled: a bill scheduled at the bank leaves the late ones until it is paid', () => {
+  const late = entry({ due_date: '2026-10-28', scheduled_for: '2026-11-02' });
+  assert.equal(x.entryState(late, TODAY), 'scheduled');
+  assert.equal(x.entryState(entry({ due_date: '2026-10-28', scheduled_for: '2026-11-02', paid_amount: 100 }), TODAY), 'paid', 'paid wins');
+  assert.equal(x.entryState(entry({ type: 'receivable', due_date: '2026-10-28', scheduled_for: '2026-11-02' }), TODAY), 'overdue', 'receivables are never scheduled');
+  assert.equal(x.isScheduled(late), true);
+
+  const buckets = x.agingOfOverdue([late, entry({ amount: 10, due_date: '2026-10-30' })], TODAY);
+  assert.equal(buckets.reduce((sum, bucket) => sum + bucket.count, 0), 1, 'aging skips scheduled bills');
+
+  const groups = x.groupByUrgency([
+    entry({ description: 'S2', scheduled_for: '2026-11-03', due_date: '2026-10-01' }),
+    entry({ description: 'S1', scheduled_for: '2026-10-31', due_date: '2026-11-10' }),
+    entry({ description: 'L', due_date: '2026-10-01' }),
+  ], TODAY);
+  assert.deepEqual(groups.scheduled.map((item) => item.description), ['S1', 'S2']);
+  assert.deepEqual(groups.overdue.map((item) => item.description), ['L']);
+
+  const base = { query: '', type: 'all', state: 'all', category: 'all', month: null };
+  assert.equal(x.filterEntries([late, entry({})], { ...base, state: 'scheduled' }, TODAY).length, 1);
+  assert.equal(x.filterEntries([late, entry({ due_date: '2026-10-01' })], { ...base, state: 'overdue' }, TODAY).length, 1);
+
+  const forecast = x.cashForecast([entry({ amount: 300, due_date: '2026-10-20', scheduled_for: '2026-11-09' }), entry({ amount: 40, due_date: '2026-10-20', scheduled_for: '2026-10-29' })], TODAY);
+  assert.equal(forecast.overdue.payable, 0, 'a scheduled bill is never counted as late');
+  assert.equal(forecast.weeks[0].payable, 40, 'scheduled for a day that passed: today');
+  assert.equal(forecast.weeks[1].payable, 300, 'otherwise on the scheduled day');
+  assert.equal(x.scheduleLabel('2026-11-02', TODAY), 'agendada para 02/11');
+  assert.equal(x.scheduleLabel(TODAY, TODAY), 'agendada para 31/10 · confira no banco');
+  assert.equal(x.scheduleLabel('2026-10-29', TODAY), 'agendada para 29/10 · confira no banco');
+});
+
+test('attachments: only PDF and images, up to the size the upload takes', () => {
+  assert.equal(x.attachmentProblem({ type: 'application/pdf', size: 1000 }), null);
+  assert.equal(x.attachmentProblem({ type: 'image/jpeg', size: x.ATTACHMENT_MAX_BYTES }), null);
+  assert.match(x.attachmentProblem({ type: 'image/png', size: x.ATTACHMENT_MAX_BYTES + 1 }), /4,4 MB/);
+  assert.ok(x.attachmentProblem({ type: 'application/x-msdownload', size: 10 }));
+  assert.ok(x.attachmentProblem({ type: '', size: 10 }));
+  assert.ok(x.attachmentProblem({ type: 'application/pdf', size: 0 }));
 });
