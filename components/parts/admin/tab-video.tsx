@@ -343,9 +343,22 @@ const TECHNICIAN_VIDEO = { desktop: 'ugExX4-YM9s', mobile: 'IszisQ8-rDY' };
 /**
  * The "Vídeo tutorial" button that opens a tutorial in a modal. The player is only created while the modal is open, so
  * nothing is loaded from YouTube until someone asks for it, and closing the modal stops the video.
- * With a `mobile` video, phones (narrow screens) get that one, in a vertical player.
+ * With a `mobile` video, phones (narrow screens) get that one, in a vertical player. With `file` (an MP4 address of our
+ * own, such as `/api/tutorials/biblioteca`), the browser's own player is used instead of YouTube.
  */
-export function VideoModalButton({ title, description, desktop, mobile }: { title: string; description: string; desktop: string; mobile?: string }) {
+export function VideoModalButton({
+  title,
+  description,
+  desktop = '',
+  mobile,
+  file,
+}: {
+  title: string;
+  description: string;
+  desktop?: string;
+  mobile?: string;
+  file?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [vertical, setVertical] = useState(false);
 
@@ -378,7 +391,13 @@ export function VideoModalButton({ title, description, desktop, mobile }: { titl
           </div>
           <DialogDescription className="sr-only">{description}</DialogDescription>
           {/* If the vertical video cannot be shown (embedding turned off, removed), phones fall back to the other one. */}
-          <VideoPlayer videoId={vertical && mobile ? mobile : desktop} vertical={vertical} onUnavailable={vertical ? () => setVertical(false) : undefined} />
+          {file ? (
+            <video src={file} controls autoPlay playsInline preload="metadata" className="aspect-video w-full bg-black" controlsList="nodownload">
+              <track kind="captions" />
+            </video>
+          ) : (
+            <VideoPlayer videoId={vertical && mobile ? mobile : desktop} vertical={vertical} onUnavailable={vertical ? () => setVertical(false) : undefined} />
+          )}
         </DialogContent>
       </Dialog>
     </>
