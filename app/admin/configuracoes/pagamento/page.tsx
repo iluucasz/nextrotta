@@ -15,8 +15,20 @@ import type { BenefitPayment, CommissionMode } from '@/lib/organization-settings
 import type { CompetenceSource } from '@/lib/pay-calendar';
 
 
-function benefitPaymentOptions(voucher: 'VR' | 'VA'): Array<{ value: BenefitPayment; title: string; text: string; help: OptionHelp }> {
+/** "Não paga" is not stored as a choice: it is the voucher's default value at 0 (a technician's own value still counts). */
+type VoucherChoice = BenefitPayment | 'none';
+
+function benefitPaymentOptions(voucher: 'VR' | 'VA'): Array<{ value: VoucherChoice; title: string; text: string; help: OptionHelp }> {
   return [
+    {
+      value: 'none',
+      title: 'Não paga',
+      text: `Sem ${voucher}`,
+      help: {
+        what: `A empresa não paga ${voucher}: o valor padrão fica em R$ 0 e o vale não aparece na folha.`,
+        note: `Um técnico com ${voucher} próprio no cadastro continua recebendo o dele.`,
+      },
+    },
     {
       value: 'card',
       title: 'No cartão',
@@ -165,7 +177,11 @@ const RATE_FIELD: Record<Exclude<CommissionMode, 'none' | 'custom'>, { label: st
 export default function PagamentoPage() {
   const api = useSettingsForm('payment');
   const { form, update } = api;
+  // A voucher picked as paid while its value is still 0: keep showing it as paid until the value is typed.
+  const [voucherOpen, setVoucherOpen] = useState({ vr: false, va: false });
   const mode = form.commissionMode;
+  const vrPaid = voucherOpen.vr || parseNumber(form.vrAllowance) > 0;
+  const vaPaid = voucherOpen.va || parseNumber(form.vaAllowance) > 0;
   const isCustom = mode === 'custom';
   const rateField = mode === 'none' || isCustom ? null : RATE_FIELD[mode];
   const isPercent = mode === 'excess' || mode === 'percentage';
@@ -285,16 +301,60 @@ export default function PagamentoPage() {
 
       <div className="st-grid-two">
         <Panel title="Vale-refeição (VR)">
-          <Choice label="Como o VR é pago" value={form.vrPayment} options={benefitPaymentOptions('VR')} onChange={(value) => update('vrPayment', value)} />
-          {mode === 'excess' ? (
+          <Choice
+            label="Como o VR é pago"
+            value={vrPaid ? form.vrPayment : 'none'}
+            options={benefitPaymentOptions('VR')}
+            onChange={(value) => {
+              if (value === 'none') {
+                update('vrAllowance', '0');
+                setVoucherOpen((current) => ({ ...current, vr: false }));
+              } else {
+                update('vrPayment', value);
+                setVoucherOpen((current) => ({ ...current, vr: true }));
+              }
+            }}
+          />
+          {vrPaid ? (
+            <div className="st-fields one">
+              <NumberField id="vr" label="Valor no mês" unit="R$" unitPosition="start" help="O padrão da empresa. Cada técnico pode ter o seu no cadastro." value={form.vrAllowance} onChange={(value) => {
+                // Typing keeps it open even when the field is emptied on the way to a new value.
+                setVoucherOpen((current) => ({ ...current, vr: true }));
+                update('vrAllowance', value);
+              }} />
+            </div>
+          ) : null}
+          {vrPaid && mode === 'excess' ? (
             <div className="st-toggles st-divider">
               <Toggle title="Abate da comissão" help={BENEFIT_DEDUCT_HELP} checked={form.vrDeductsFromCommission} onChange={(value) => update('vrDeductsFromCommission', value)} />
             </div>
           ) : null}
         </Panel>
         <Panel title="Vale-alimentação (VA)">
-          <Choice label="Como o VA é pago" value={form.vaPayment} options={benefitPaymentOptions('VA')} onChange={(value) => update('vaPayment', value)} />
-          {mode === 'excess' ? (
+          <Choice
+            label="Como o VA é pago"
+            value={vaPaid ? form.vaPayment : 'none'}
+            options={benefitPaymentOptions('VA')}
+            onChange={(value) => {
+              if (value === 'none') {
+                update('vaAllowance', '0');
+                setVoucherOpen((current) => ({ ...current, va: false }));
+              } else {
+                update('vaPayment', value);
+                setVoucherOpen((current) => ({ ...current, va: true }));
+              }
+            }}
+          />
+          {vaPaid ? (
+            <div className="st-fields one">
+              <NumberField id="va" label="Valor no mês" unit="R$" unitPosition="start" help="O padrão da empresa. Cada técnico pode ter o seu no cadastro." value={form.vaAllowance} onChange={(value) => {
+                // Typing keeps it open even when the field is emptied on the way to a new value.
+                setVoucherOpen((current) => ({ ...current, va: true }));
+                update('vaAllowance', value);
+              }} />
+            </div>
+          ) : null}
+          {vaPaid && mode === 'excess' ? (
             <div className="st-toggles st-divider">
               <Toggle title="Abate da comissão" help={BENEFIT_DEDUCT_HELP} checked={form.vaDeductsFromCommission} onChange={(value) => update('vaDeductsFromCommission', value)} />
             </div>
@@ -339,11 +399,9 @@ export default function PagamentoPage() {
       </Panel>
 
       <div className="st-grid-two">
-        <Panel title="Valores padrão do técnico" help="Valem para o técnico que não tem valor próprio no cadastro e como valor inicial de um técnico novo. Deixe 0 no que a empresa não paga.">
+        <Panel title="Valores padrão do técnico" help="Valem para o técnico que não tem valor próprio no cadastro e como valor inicial de um técnico novo. Deixe 0 no que a empresa não paga. O VR e o VA ficam nos painéis deles, acima.">
           <div className="st-fields one">
             <NumberField id="base-salary" label="Salário base" unit="R$" unitPosition="start" value={form.baseSalary} onChange={(value) => update('baseSalary', value)} />
-            <NumberField id="va" label="Vale-alimentação" unit="R$" unitPosition="start" help="Deixe 0 se a empresa não paga." value={form.vaAllowance} onChange={(value) => update('vaAllowance', value)} />
-            <NumberField id="vr" label="Vale-refeição" unit="R$" unitPosition="start" help="Deixe 0 se a empresa não paga." value={form.vrAllowance} onChange={(value) => update('vrAllowance', value)} />
           </div>
         </Panel>
 
