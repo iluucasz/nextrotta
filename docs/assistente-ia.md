@@ -53,6 +53,10 @@ nunca altera dados e nunca vê outra organização (toda consulta filtra `organi
 
 Resultado acima de 24 mil caracteres é cortado e o modelo é orientado a filtrar.
 
+## Fora do assistente: comissão na primeira configuração
+
+A "Configuração da empresa" usa a mesma DeepSeek para montar a comissão descrita como "É de outro jeito" (`lib/setup-commission-ai.ts`). Não passa pelo assistente nem pelos créditos: a plataforma paga e o uso fica em `setup_ai_usage`. O aceite é o mesmo `ai_transfer`. Detalhes em `docs/saas/estado-atual.md` → "Configuração da empresa".
+
 ## Configuração e testes
 
 - `DEEPSEEK_API_KEY` (obrigatória) e `DEEPSEEK_MODEL` (opcional) no ambiente.

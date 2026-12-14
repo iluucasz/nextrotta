@@ -10,6 +10,7 @@ import {
   type OrganizationSettings,
   type ServiceAwardTier,
 } from './organization-settings';
+import { normalizeCommissionFormula, validateCommissionFormula, type CommissionFormula } from './commission-formula';
 import { MAX_CLOSING_DAY, normalizeCutDays } from './pay-calendar';
 
 export type SetupStatus = 'pending' | 'completed' | 'not_required';
@@ -34,6 +35,19 @@ export type ShiftAnswer = { start: string; end: string };
 /** Commission as the company describes it: one of the modes, or "another way" (the team builds it with them). */
 export type SetupCommissionMode = Exclude<CommissionMode, 'custom'> | 'other';
 
+/**
+ * The commission built with the AI after "É de outro jeito": the calculation the company confirmed, or skipped (the
+ * team builds it). The conversation is kept for the team.
+ */
+export type CommissionAiAnswer = {
+  status: 'confirmed' | 'skipped';
+  formula?: CommissionFormula;
+  summary?: string;
+  /** What the system does not calculate (stays with the team). */
+  unsupported?: string[];
+  transcript?: Array<{ role: 'assistant' | 'user'; text: string }>;
+};
+
 export type SetupAnswers = {
   osSources?: string[];
   specialties?: string[];
@@ -51,6 +65,7 @@ export type SetupAnswers = {
   commissionPercentage?: number;
   commissionRate?: number;
   commissionOther?: string;
+  commissionAi?: CommissionAiAnswer;
   vr?: 'no' | 'card' | 'cash';
   vrAllowance?: number;
   vrDeducts?: 'yes' | 'no';
@@ -76,7 +91,7 @@ export type SetupAnswers = {
 
 export type SetupQuestionId = keyof SetupAnswers;
 
-export type QuestionKind = 'single' | 'multi' | 'money' | 'percent' | 'number' | 'days' | 'time' | 'shift' | 'tiers' | 'text' | 'phone';
+export type QuestionKind = 'single' | 'multi' | 'money' | 'percent' | 'number' | 'days' | 'time' | 'shift' | 'tiers' | 'text' | 'phone' | 'commission-ai';
 
 export type SetupOption = { value: string; label: string; hint?: string };
 
@@ -315,9 +330,19 @@ export const SETUP_QUESTIONS: SetupQuestion[] = [
     kind: 'text',
     label: 'Como é a comissão',
     prompt: () => 'Conte como vocês calculam, de preferência com um exemplo de um técnico.',
-    help: 'A equipe NextRotta monta o cálculo com essas informações. Você também pode montar sozinho em Configurações → Pagamento → Personalizado.',
+    help: 'Em seguida, a IA faz algumas perguntas para não ficar nada de fora e monta o cálculo. Você confere com um exemplo antes de aplicar.',
     placeholder: 'Ex.: 30% das OS acima de R$ 8.000, mais R$ 10 por OS de desentupimento…',
     visible: (answers) => answers.commissionMode === 'other',
+  },
+  {
+    id: 'commissionAi',
+    section: 'payment',
+    kind: 'commission-ai',
+    label: 'Cálculo da comissão',
+    prompt: () => 'Vou fazer algumas perguntas para montar esse cálculo no sistema.',
+    help: 'A IA pergunta o que faltar e monta as etapas do modo Personalizado. O sistema calcula um exemplo para você conferir. O que ele não souber calcular fica com a equipe NextRotta.',
+    optional: true,
+    visible: (answers) => answers.commissionMode === 'other' && Boolean(answers.commissionOther),
   },
   {
     id: 'vr',
@@ -600,7 +625,36 @@ export function coerceAnswer(question: SetupQuestion, value: unknown): unknown {
     case 'text':
     case 'phone':
       return typeof value === 'string' ? value.trim() : undefined;
+    case 'commission-ai':
+      return coerceCommissionAi(value);
   }
+}
+
+const MAX_TRANSCRIPT = 40;
+
+function coerceCommissionAi(value: unknown): CommissionAiAnswer | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const text = (item: unknown, max: number) => (typeof item === 'string' ? item.trim().slice(0, max) : '');
+  const transcript = Array.isArray(record.transcript)
+    ? record.transcript
+        .slice(-MAX_TRANSCRIPT)
+        .map((line) => {
+          const entry = line && typeof line === 'object' ? (line as Record<string, unknown>) : {};
+          return { role: entry.role === 'user' ? ('user' as const) : ('assistant' as const), text: text(entry.text, 1500) };
+        })
+        .filter((line) => line.text)
+    : [];
+  if (record.status === 'skipped') return { status: 'skipped', transcript };
+  if (record.status !== 'confirmed') return { status: record.status as CommissionAiAnswer['status'] };
+  const formula = normalizeCommissionFormula(record.formula);
+  return {
+    status: 'confirmed',
+    ...(formula ? { formula } : {}),
+    summary: text(record.summary, 1200),
+    unsupported: Array.isArray(record.unsupported) ? record.unsupported.map((item) => text(item, 300)).filter(Boolean).slice(0, 10) : [],
+    transcript,
+  };
 }
 
 /** The message for an answer that cannot be taken, or null. The value is already coerced. */
@@ -653,6 +707,12 @@ export function validateAnswer(question: SetupQuestion, value: unknown): string 
       const digits = String(value).replace(/\D/g, '');
       if (!digits) return question.optional ? null : 'Informe o WhatsApp.';
       return digits.length >= 10 && digits.length <= 13 ? null : 'Informe o WhatsApp com DDD.';
+    }
+    case 'commission-ai': {
+      const answer = value as CommissionAiAnswer;
+      if (answer.status === 'skipped') return null;
+      if (answer.status !== 'confirmed' || !answer.formula) return 'Confirme o cálculo ou continue sem a IA.';
+      return validateCommissionFormula(answer.formula).length ? 'O cálculo montado não está completo.' : null;
     }
   }
 }
@@ -717,7 +777,35 @@ export function formatAnswer(question: SetupQuestion, value: unknown): string {
       return String(value) || 'Pulei';
     case 'phone':
       return value ? formatPhone(String(value)) : 'Pulei';
+    case 'commission-ai': {
+      const answer = value as CommissionAiAnswer;
+      return answer.status === 'confirmed' ? answer.summary || 'Montado com a IA' : 'Sem a IA: a equipe NextRotta monta com você';
+    }
   }
+}
+
+/**
+ * The answers after one of them changes: what depended on the old value goes away. A new description or another
+ * commission mode makes the calculation built with the AI outdated.
+ */
+export function withAnswer(answers: SetupAnswers, id: SetupQuestionId, value: unknown): SetupAnswers {
+  const next = { ...answers, [id]: value } as SetupAnswers;
+  const changed = JSON.stringify(answers[id]) !== JSON.stringify(value);
+  if (changed && (id === 'commissionMode' || id === 'commissionOther')) delete next.commissionAi;
+  return next;
+}
+
+/** The calculation the company confirmed with the AI, if any. */
+export function confirmedCommissionAi(answers: SetupAnswers): CommissionAiAnswer | null {
+  const answer = answers.commissionAi;
+  return answers.commissionMode === 'other' && answer?.status === 'confirmed' && answer.formula ? answer : null;
+}
+
+/** Whether the team has commission work left: no calculation, or parts the system does not calculate. */
+export function commissionNeedsTeam(answers: SetupAnswers): boolean {
+  if (answers.commissionMode !== 'other') return false;
+  const built = confirmedCommissionAi(answers);
+  return !built || Boolean(built.unsupported?.length);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -773,8 +861,11 @@ export function applySetupAnswers(
 
   next.baseSalary = answers.hasBaseSalary === 'yes' ? answers.baseSalary ?? 0 : 0;
   const mode = answers.commissionMode ?? 'excess';
-  // "Another way": no commission is invented until the calculation is built (by the company or with the team).
-  next.commissionMode = mode === 'other' ? 'none' : mode;
+  // "Another way": the calculation the company confirmed with the AI; without it, no commission is invented until the
+  // team builds it with them.
+  const built = confirmedCommissionAi(answers);
+  next.commissionMode = mode === 'other' ? (built ? 'custom' : 'none') : mode;
+  if (built?.formula) next.commissionFormula = built.formula;
   if (mode === 'excess' || mode === 'percentage') next.commissionPercentage = answers.commissionPercentage ?? current.commissionPercentage;
   if (mode === 'per_service' || mode === 'per_hour' || mode === 'per_day') next.commissionRate = answers.commissionRate ?? current.commissionRate;
 
@@ -839,7 +930,14 @@ export function summarizeSetup(rawAnswers: SetupAnswers, context: SetupContext):
 /** What the team still has to do by hand after the company finished. */
 export function setupFollowUps(answers: SetupAnswers, context: SetupContext): string[] {
   const items: string[] = [];
-  if (answers.commissionMode === 'other') items.push('Montar o cálculo da comissão (a empresa descreveu como é).');
+  if (answers.commissionMode === 'other') {
+    const built = confirmedCommissionAi(answers);
+    if (!built) items.push('Montar o cálculo da comissão (a empresa descreveu como é).');
+    else {
+      items.push('Conferir o cálculo da comissão montado com a IA (Personalizado).');
+      for (const item of built.unsupported ?? []) items.push(`Comissão, o sistema não calcula: ${item}`);
+    }
+  }
   if (answers.osSources?.includes('porto') && !hasFeature(context, 'porto')) items.push('A empresa trabalha para a Porto, mas o plano não tem o robô do Porto.');
   if (usesPorto(answers, context)) items.push('Conectar o login do Portal do Prestador (Config. Porto).');
   if (answers.notes) items.push('Ler as observações da empresa.');

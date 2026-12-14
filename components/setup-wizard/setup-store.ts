@@ -11,6 +11,7 @@ export type SetupPayload = {
   features?: string[] | null;
   organizationName?: string | null;
   impersonating?: boolean;
+  ai?: { available: boolean; consented: boolean };
 };
 
 type SetupState = { data: SetupPayload | null; open: boolean };

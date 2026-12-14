@@ -169,7 +169,7 @@ test('no vouchers, no salary, no awards: all zero', () => {
 });
 
 test('"another way" of commission invents nothing and is left for the team', () => {
-  const answers = { ...FULL, commissionMode: 'other', commissionOther: '30% acima de 8 mil' };
+  const answers = { ...FULL, commissionMode: 'other', commissionOther: '30% acima de 8 mil', commissionAi: { status: 'skipped' } };
   const s = wizard.applySetupAnswers(DEFAULT_ORGANIZATION_SETTINGS, answers, ALL).settings;
   assert.equal(s.commissionMode, 'none');
   assert.ok(wizard.setupFollowUps(answers, ALL).some((item) => item.includes('comissão')));

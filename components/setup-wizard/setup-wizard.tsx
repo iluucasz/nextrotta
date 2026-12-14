@@ -29,6 +29,8 @@ import {
   suggestedValue,
   summarizeSetup,
   visibleQuestions,
+  withAnswer,
+  type CommissionAiAnswer,
   type SetupAnswers,
   type SetupContext,
   type SetupQuestion,
@@ -37,6 +39,8 @@ import {
 } from '@/lib/setup-wizard';
 import { cn } from '@/lib/utils';
 import { AnswerComposer } from './answer-composer';
+import { BotBubble, TypingBubble } from './bubbles';
+import { useCommissionAi } from './commission-ai';
 import { closeSetupWizard, loadSetup, markSetupCompleted, openSetupWizard, rememberSetupAnswers, useSetupState, type SetupPayload } from './setup-store';
 
 /** Opened by itself once per browser session while the company has not finished it. */
@@ -134,6 +138,14 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
     return null;
   })();
 
+  const commissionAi = useCommissionAi({
+    active: current?.kind === 'commission-ai' && !typing,
+    answers,
+    info: payload.ai,
+    onFinish: (value: CommissionAiAnswer) => answer(value),
+    onBack: previous ? () => edit(previous.id) : undefined,
+  });
+
   // A short "typing…" before each new question, so it reads like a conversation.
   const currentKey = current ? `${current.id}:${editing ? 'edit' : 'new'}` : 'summary';
   useEffect(() => {
@@ -150,7 +162,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
     // After the answer area below has taken its height (it changes with each question).
     const frame = window.requestAnimationFrame(() => element.scrollTo({ top: element.scrollHeight, behavior: reduce ? 'auto' : 'smooth' }));
     return () => window.cancelAnimationFrame(frame);
-  }, [transcript.length, typing, currentKey, error]);
+  }, [transcript.length, typing, currentKey, error, commissionAi.tick]);
 
   useEffect(() => () => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
@@ -187,7 +199,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
       setError(read.error);
       return;
     }
-    const next = { ...answers, [current.id]: read.value } as SetupAnswers;
+    const next = withAnswer(answers, current.id, read.value);
     setAnswers(next);
     setEditing(null);
     setError('');
@@ -257,6 +269,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
       key: `current:${currentKey}`,
       node: typing ? <TypingBubble /> : <BotBubble help={current.help} label={current.label} fresh>{current.prompt(answers)}</BotBubble>,
     });
+    if (commissionAi.chat) items.push({ key: `ai:${currentKey}`, node: commissionAi.chat });
   } else {
     enterSection('finish');
     items.push({
@@ -344,6 +357,8 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
                     {current ? (
                       typing ? (
                         <div className="h-[5.5rem]" />
+                      ) : current.kind === 'commission-ai' ? (
+                        commissionAi.composer
                       ) : (
                         <AnswerComposer
                           key={currentKey}
@@ -407,43 +422,6 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
 }
 
 // ---- Pieces ----------------------------------------------------------------------------------------------------------
-
-function BotAvatar() {
-  return (
-    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary" aria-hidden="true">
-      <Route className="h-4 w-4" />
-    </span>
-  );
-}
-
-function BotBubble({ children, help, label, fresh }: { children: ReactNode; help?: string; label?: string; fresh?: boolean }) {
-  return (
-    <div className={cn('flex items-start gap-2.5', fresh && 'sw-enter')}>
-      <BotAvatar />
-      <div className="max-w-[85%] rounded-2xl rounded-tl-md border border-border bg-card px-4 py-2.5 text-[15px] leading-relaxed text-foreground shadow-[0_1px_2px_#0000000a]">
-        <span>{children}</span>
-        {help ? (
-          <span className="ml-1.5 inline-flex translate-y-[2px] align-baseline">
-            <HelpDot text={help} label={label ?? 'Ajuda'} />
-          </span>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function TypingBubble() {
-  return (
-    <div className="flex items-start gap-2.5" aria-label="Digitando">
-      <BotAvatar />
-      <div className="sw-typing flex h-10 items-center gap-1 rounded-2xl rounded-tl-md border border-border bg-card px-4 text-muted-foreground">
-        <span />
-        <span />
-        <span />
-      </div>
-    </div>
-  );
-}
 
 function UserBubble({ children, onEdit, label }: { children: ReactNode; onEdit: () => void; label: string }) {
   return (

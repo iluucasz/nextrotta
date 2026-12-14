@@ -256,7 +256,9 @@ export async function middleware(request: NextRequest) {
       // Canceling is allowed at any time, including during the trial while the team still prepares the platform.
       path !== '/api/organization/billing/cancel' &&
       // The first configuration (the company telling how it works) is what the team needs while it prepares the platform.
-      path !== '/api/organization/setup' &&
+      !path.startsWith('/api/organization/setup') &&
+      // Agreeing to the terms and to the AI provider (asked inside the first configuration).
+      path !== '/api/organization/legal' &&
       !path.startsWith('/api/auth/') &&
       !readOnlyAllowedPrefixes.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
     ) {

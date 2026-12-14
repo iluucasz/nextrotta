@@ -6,7 +6,8 @@ import { sql } from '@/lib/db';
 import { getOrganizationSettings, saveOrganizationSettings } from '@/lib/organization-settings-store';
 import { notifyPlatform } from '@/lib/platform/notice-alerts';
 import { notifyWorkerRefresh } from '@/lib/porto-worker-client';
-import { applySetupAnswers, sanitizeSetupAnswers, setupFollowUps, setupNoticeBody, type SetupContext } from '@/lib/setup-wizard';
+import { applySetupAnswers, commissionNeedsTeam, sanitizeSetupAnswers, setupFollowUps, setupNoticeBody, type SetupContext } from '@/lib/setup-wizard';
+import { commissionAiStatus } from '@/lib/setup-commission-ai-service';
 import { completeSetup, getSetupRecord, saveSetupDraft } from '@/lib/setup-wizard-store';
 
 export const runtime = 'nodejs';
@@ -46,10 +47,11 @@ export async function GET(request: NextRequest) {
   try {
     const record = await getSetupRecord(auth.organizationId);
     if (record.status !== 'pending') return NextResponse.json({ status: record.status, completedAt: record.completedAt });
-    const [settings, context, organization] = await Promise.all([
+    const [settings, context, organization, ai] = await Promise.all([
       getOrganizationSettings(auth.organizationId),
       setupContext(auth.organizationId),
       sql`SELECT name FROM organizations WHERE id = ${auth.organizationId}`,
+      commissionAiStatus(auth.organizationId, Boolean(auth.impersonationId)),
     ]);
     return NextResponse.json({
       status: record.status,
@@ -59,6 +61,8 @@ export async function GET(request: NextRequest) {
       organizationName: organization[0]?.name ? String(organization[0].name) : null,
       // The owner working inside the account: never opened by itself for them, only from the icon.
       impersonating: Boolean(auth.impersonationId),
+      // The AI that builds a commission described as "another way" (the platform pays; the company agrees first).
+      ai,
     });
   } catch (error) {
     console.error('[organization/setup] GET error:', error);
@@ -124,9 +128,9 @@ export async function POST(request: NextRequest) {
     await notifyPlatform({
       organizationId: auth.organizationId,
       category: 'growth',
-      severity: answers.commissionMode === 'other' ? 'warning' : 'success',
+      severity: commissionNeedsTeam(answers) ? 'warning' : 'success',
       audience: 'staff',
-      title: answers.commissionMode === 'other' ? 'Empresa concluiu a configuração: montar a comissão' : 'Empresa concluiu a configuração inicial',
+      title: commissionNeedsTeam(answers) ? 'Empresa concluiu a configuração: falta parte da comissão' : 'Empresa concluiu a configuração inicial',
       body: setupNoticeBody(answers, context).slice(0, 4000),
       href: `/plataforma/organizacoes/${auth.organizationId}`,
       dedupeKey: `setup:completed:${auth.organizationId}`,
