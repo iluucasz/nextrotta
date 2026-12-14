@@ -1,14 +1,22 @@
 // Permanently removes the zz-* test organizations (and everything scoped to them) from the development DB.
-// Run purge-test-blobs.mjs FIRST (it needs the rows to find the files). Usage: node scripts/purge-test-orgs.mjs [--apply]
+// Run purge-test-blobs.mjs FIRST (it needs the rows to find the files). Usage: node scripts/purge-test-orgs.mjs [--apply] [--only zz-<slug>]
 const { openPool } = await import('./lib/db.mjs');
 const apply = process.argv.includes('--apply');
+// --only <slug>: purge just that test organization (it must still be a zz-* one).
+const onlyIndex = process.argv.indexOf('--only');
+const only = onlyIndex > -1 ? process.argv[onlyIndex + 1] : null;
+if (only !== null && !/^zz-[a-z0-9-]+$/.test(only ?? '')) {
+  console.error('--only needs a zz-* slug');
+  process.exit(1);
+}
+const slugPattern = only ?? 'zz-%';
 const { pool, target } = openPool();
 console.log('target:', target, apply ? '(APPLY)' : '(dry run)');
 
 const lastError = {};
 const client = await pool.connect();
 try {
-  const orgs = await client.query(`SELECT id, slug FROM organizations WHERE slug LIKE 'zz-%'`);
+  const orgs = await client.query(`SELECT id, slug FROM organizations WHERE slug LIKE '${slugPattern}'`);
   const ids = orgs.rows.map((row) => row.id);
   console.log('orgs to remove:', ids.length);
   if (!ids.length) process.exit(0);
