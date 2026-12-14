@@ -1,3 +1,4 @@
+import { formulaUsesOrders, type FormulaOrder } from './commission-formula';
 import { sql } from './db';
 import { competenceRange } from './pay-calendar';
 import { calculateServiceAward, valueOrDefault, type OrganizationSettings } from './organization-settings';
@@ -98,6 +99,20 @@ export async function calculateTotalServices(
   `;
 
   return roundCurrency(result[0]?.total || 0);
+}
+
+/** The month's OS one by one, for a commission whose steps look at each OS (type, day, time, value). */
+export async function getCommissionOrders(organizationId: string, technicianId: string, competenceMonth: string): Promise<FormulaOrder[]> {
+  const rows = await sql`
+    SELECT service_type, value, TO_CHAR(date_performed::date, 'YYYY-MM-DD') AS date, LEFT(time_performed::text, 5) AS time
+    FROM services
+    WHERE organization_id = ${organizationId}
+    AND technician_id = ${technicianId}
+    AND deleted_at IS NULL
+    AND EXISTS (SELECT 1 FROM technicians t WHERE t.id = services.technician_id AND t.status = 'active')
+    AND COALESCE(NULLIF(competence_month, ''), TO_CHAR(date_performed::date, 'YYYY-MM')) = ${competenceMonth}
+  `;
+  return rows.map((row) => ({ type: String(row.service_type ?? ''), value: Number(row.value) || 0, date: String(row.date ?? ''), time: row.time ? String(row.time) : null }));
 }
 
 export async function calculateServiceCount(
@@ -370,6 +385,7 @@ export async function calculatePayroll(
     minimum: settings.commissionMinimum,
     maximum: settings.commissionMaximum,
     formula: settings.commissionFormula,
+    orders: settings.commissionMode === 'custom' && formulaUsesOrders(settings.commissionFormula) ? await getCommissionOrders(organizationId, technicianId, competenceMonth) : [],
   });
   const extraordinaryAward = calculateServiceAward(serviceCount, settings.serviceAwardTiers);
 

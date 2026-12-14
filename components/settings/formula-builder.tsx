@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { HelpDot, MODAL_BODY_CLASS, MODAL_DESCRIPTION_CLASS, MODAL_FOOTER_CLASS, MODAL_HEADER_CLASS, MODAL_TITLE_CLASS, ModalNotice } from '@/components/modal-kit';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,15 +12,22 @@ import {
   FORMULA_SOURCES,
   FORMULA_TEMPLATES,
   MAX_FORMULA_STEPS,
+  MAX_ORDER_RULES,
   MAX_TIERS,
+  ORDER_DAYS,
+  ORDER_DAY_LABEL,
   SOURCE_INFO,
   describeFormulaStep,
+  emptyOrderRule,
   evaluateCommissionFormula,
+  exampleOrdersFor,
+  formulaUsesOrders,
   formatFormulaValue,
   nextStepId,
   newFormulaStep,
   operandUnitAt,
   stepName,
+  summarizeOrders,
   unitWord,
   usedSources,
   validateCommissionFormula,
@@ -31,6 +38,9 @@ import {
   type FormulaSource,
   type FormulaStep,
   type Operand,
+  type OrderDay,
+  type OrderRule,
+  type OrdersMeasure,
   type StepKind,
   type Tier,
 } from '@/lib/commission-formula';
@@ -39,6 +49,7 @@ import { cn } from '@/lib/utils';
 /** The way into each kind of step, asked as the question the admin has in mind. */
 const STEP_CHOICES: Array<{ kind: StepKind; title: string; text: string }> = [
   { kind: 'percent', title: 'Uma porcentagem de algo', text: 'Ex.: 30% da produção' },
+  { kind: 'orders', title: 'Pagar conforme a OS', text: 'Ex.: hidráulica paga 20%, domingo paga R$ 15' },
   { kind: 'multiply', title: 'Um valor por unidade', text: 'Ex.: R$ 30 por OS, por hora ou por dia' },
   { kind: 'subtract', title: 'Tirar alguma coisa', text: 'Ex.: o salário e o VR' },
   { kind: 'add', title: 'Somar alguma coisa', text: 'Ex.: um bônus fixo' },
@@ -280,6 +291,216 @@ function ItemsEditor({ step, onChange, earlier, unit }: { step: Extract<FormulaS
   );
 }
 
+const ORDERS_MEASURES: Array<{ measure: OrdersMeasure; title: string; text: string }> = [
+  { measure: 'pay', title: 'Pagar por OS', text: 'Cada OS paga conforme a regra' },
+  { measure: 'count', title: 'Contar OS', text: 'Quantas OS seguem a regra' },
+  { measure: 'production', title: 'Somar o valor', text: 'Valor das OS que seguem a regra' },
+];
+
+/** Small toggle used for the days and for how a rule pays. */
+function Toggle({ selected, onClick, children, label }: { selected: boolean; onClick: () => void; children: ReactNode; label?: string }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-11 min-w-11 items-center justify-center rounded-md border px-2.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:min-w-9 sm:text-[13px]',
+        selected ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground',
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** The service types of a rule: typed one by one (Enter or comma), each one a removable chip. */
+function TypesField({ value, onChange, index }: { value: string[]; onChange: (types: string[]) => void; index: number }) {
+  const [text, setText] = useState('');
+  const add = () => {
+    const parts = text.split(',').map((item) => item.trim()).filter(Boolean);
+    if (parts.length) onChange([...new Set([...value, ...parts])].slice(0, 20));
+    setText('');
+  };
+  return (
+    <div className="space-y-2">
+      {value.length ? (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((type) => (
+            <span key={type} className="inline-flex items-center gap-1 rounded-full bg-primary/10 py-1 pl-3 pr-1 text-[13px] font-medium text-primary">
+              {type}
+              <button type="button" aria-label={`Tirar ${type}`} onClick={() => onChange(value.filter((item) => item !== type))} className="inline-flex h-6 w-6 items-center justify-center rounded-full hover:bg-primary/15">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <input
+        aria-label={`Regra ${index + 1}: tipo de serviço`}
+        value={text}
+        maxLength={60}
+        placeholder={value.length ? 'Mais um tipo' : 'Qualquer tipo (escreva para filtrar)'}
+        onChange={(event) => {
+          if (event.target.value.endsWith(',')) {
+            setText(event.target.value.slice(0, -1));
+            return;
+          }
+          setText(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ',') {
+            event.preventDefault();
+            add();
+          }
+        }}
+        onBlur={add}
+        className={INPUT_CLASS}
+      />
+    </div>
+  );
+}
+
+function OrdersEditor({ step, onChange }: { step: Extract<FormulaStep, { kind: 'orders' }>; onChange: (step: FormulaStep) => void }) {
+  const pays = step.measure === 'pay';
+  const setRule = (index: number, patch: Partial<OrderRule>) => onChange({ ...step, rules: step.rules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)) });
+  const moveRule = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= step.rules.length) return;
+    const rules = [...step.rules];
+    [rules[index], rules[target]] = [rules[target], rules[index]];
+    onChange({ ...step, rules });
+  };
+  const toggleDay = (index: number, day: OrderDay) => {
+    const days = step.rules[index].days;
+    setRule(index, { days: days.includes(day) ? days.filter((item) => item !== day) : ORDER_DAYS.filter((item) => item === day || days.includes(item)) });
+  };
+
+  return (
+    <div className="space-y-3">
+      <div role="radiogroup" aria-label="O que esta etapa faz" className="grid gap-2 sm:grid-cols-3">
+        {ORDERS_MEASURES.map((option) => (
+          <button
+            key={option.measure}
+            type="button"
+            role="radio"
+            aria-checked={step.measure === option.measure}
+            onClick={() => onChange({ ...step, measure: option.measure })}
+            className={cn(CARD_BUTTON_CLASS, step.measure === option.measure && 'border-primary bg-primary/5')}
+          >
+            <span className="block text-sm font-semibold">{option.title}</span>
+            <span className="block text-[13px] leading-snug text-muted-foreground">{option.text}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        {step.rules.map((rule, index) => (
+          <div key={index} className="space-y-3 rounded-lg border border-border bg-secondary/30 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-sm font-semibold">
+                Regra {index + 1}
+                {index === 0 && pays && step.rules.length > 1 ? (
+                  <HelpDot label="Ordem das regras" text="Cada OS entra na primeira regra que servir para ela, de cima para baixo. Ponha as regras mais específicas em cima." />
+                ) : null}
+              </span>
+              <span className="flex items-center">
+                {step.rules.length > 1 ? (
+                  <>
+                    <button type="button" aria-label="Subir a regra" disabled={index === 0} onClick={() => moveRule(index, -1)} className={cn(ICON_BUTTON_CLASS, '-my-1')}>
+                      <ArrowUp className="h-4 w-4" />
+                    </button>
+                    <button type="button" aria-label="Descer a regra" disabled={index === step.rules.length - 1} onClick={() => moveRule(index, 1)} className={cn(ICON_BUTTON_CLASS, '-my-1')}>
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                    <button type="button" aria-label={`Remover a regra ${index + 1}`} onClick={() => onChange({ ...step, rules: step.rules.filter((_, i) => i !== index) })} className={cn(ICON_BUTTON_CLASS, '-my-1 hover:text-rose-600')}>
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </>
+                ) : null}
+              </span>
+            </div>
+
+            <Question text="Tipo de serviço">
+              <TypesField value={rule.types} index={index} onChange={(types) => setRule(index, { types })} />
+            </Question>
+            <Question text="Em que dias">
+              <div className="flex flex-wrap gap-1.5">
+                {ORDER_DAYS.map((day) => (
+                  <Toggle key={day} selected={rule.days.includes(day)} onClick={() => toggleDay(index, day)}>
+                    {ORDER_DAY_LABEL[day]}
+                  </Toggle>
+                ))}
+              </div>
+            </Question>
+            <Question text="Em que horário">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                <input type="time" aria-label={`Regra ${index + 1}: das`} value={rule.from} onChange={(event) => setRule(index, { from: event.target.value })} className={INPUT_CLASS} />
+                <span className="text-[13px] text-muted-foreground">às</span>
+                <input type="time" aria-label={`Regra ${index + 1}: até`} value={rule.to} onChange={(event) => setRule(index, { to: event.target.value })} className={INPUT_CLASS} />
+              </div>
+            </Question>
+            <Question text="Valor da OS">
+              <div className="grid grid-cols-2 gap-2">
+                <NumInput label={`Regra ${index + 1}: a partir de`} value={rule.minValue} unit="mín." onChange={(minValue) => setRule(index, { minValue })} />
+                <NumInput label={`Regra ${index + 1}: até`} value={rule.maxValue} unit="máx." onChange={(maxValue) => setRule(index, { maxValue })} />
+              </div>
+            </Question>
+            {pays ? (
+              <Question text="Cada OS paga">
+                <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-2">
+                  <div className="flex gap-1.5">
+                    <Toggle selected={rule.pays === 'amount'} onClick={() => setRule(index, { pays: 'amount' })}>
+                      R$
+                    </Toggle>
+                    <Toggle selected={rule.pays === 'percent'} onClick={() => setRule(index, { pays: 'percent' })} label="Porcentagem do valor da OS">
+                      %
+                    </Toggle>
+                  </div>
+                  <NumInput label={`Regra ${index + 1}: paga`} value={rule.value} unit={rule.pays === 'percent' ? '% da OS' : 'por OS'} onChange={(value) => setRule(index, { value })} />
+                </div>
+              </Question>
+            ) : null}
+          </div>
+        ))}
+        {step.rules.length < MAX_ORDER_RULES ? (
+          <Button type="button" variant="outline" className="h-11 sm:h-9" onClick={() => onChange({ ...step, rules: [...step.rules, emptyOrderRule()] })}>
+            <Plus className="h-4 w-4" />
+            Adicionar regra
+          </Button>
+        ) : null}
+      </div>
+
+      {pays ? (
+        <Question text="As demais OS">
+          <div className="space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              <Toggle selected={!step.otherwise} onClick={() => onChange({ ...step, otherwise: null })}>
+                Não pagam
+              </Toggle>
+              <Toggle selected={step.otherwise?.pays === 'amount'} onClick={() => onChange({ ...step, otherwise: { pays: 'amount', value: step.otherwise?.value ?? 0 } })}>
+                Pagam R$
+              </Toggle>
+              <Toggle selected={step.otherwise?.pays === 'percent'} onClick={() => onChange({ ...step, otherwise: { pays: 'percent', value: step.otherwise?.value ?? 0 } })}>
+                Pagam %
+              </Toggle>
+            </div>
+            {step.otherwise ? (
+              <NumInput
+                label="As demais OS pagam"
+                value={step.otherwise.value}
+                unit={step.otherwise.pays === 'percent' ? '% da OS' : 'por OS'}
+                onChange={(value) => onChange({ ...step, otherwise: { pays: step.otherwise?.pays ?? 'amount', value } })}
+              />
+            ) : null}
+          </div>
+        </Question>
+      ) : null}
+    </div>
+  );
+}
+
 function StepEditor({
   formula,
   index,
@@ -291,7 +512,7 @@ function StepEditor({
 }: {
   formula: CommissionFormula;
   index: number;
-  result: { value: number; text: string } | undefined;
+  result: { value: number; text: string; unit?: string } | undefined;
   isLast: boolean;
   onChange: (step: FormulaStep) => void;
   onMove: (direction: -1 | 1) => void;
@@ -408,6 +629,9 @@ function StepEditor({
         </>
       );
       break;
+    case 'orders':
+      body = <OrdersEditor step={step} onChange={onChange} />;
+      break;
   }
 
   return (
@@ -437,7 +661,7 @@ function StepEditor({
         {isLast ? <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Resultado final: é a comissão do mês</span> : null}
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
           <span className="min-w-0 flex-1 basis-48 text-muted-foreground">{result?.text ?? describeFormulaStep(formula, index)}</span>
-          <span className="shrink-0 text-sm font-semibold tabular-nums">= {formatFormulaValue(result?.value ?? 0, 'money')}</span>
+          <span className="shrink-0 text-sm font-semibold tabular-nums">= {formatFormulaValue(result?.value ?? 0, result?.unit === 'count' ? 'count' : 'money')}</span>
         </div>
       </div>
     </li>
@@ -479,7 +703,7 @@ export function FormulaBuilderDialog({ formula: initial, defaults, onApply, onCl
   const [formula, setFormula] = useState<CommissionFormula>(initial);
   const [inputs, setInputs] = useState<FormulaInputs>(() => {
     const start = { ...EXAMPLE_INPUTS };
-    for (const key of Object.keys(defaults) as Array<keyof FormulaInputs>) {
+    for (const key of Object.keys(defaults) as FormulaSource[]) {
       const value = defaults[key];
       if (typeof value === 'number' && value > 0) start[key] = value;
     }
@@ -488,13 +712,17 @@ export function FormulaBuilderDialog({ formula: initial, defaults, onApply, onCl
   const [choosing, setChoosing] = useState(false);
 
   const errors = useMemo(() => validateCommissionFormula(formula), [formula]);
-  const result = useMemo(() => evaluateCommissionFormula(formula, inputs), [formula, inputs]);
+  const byOrder = formulaUsesOrders(formula);
+  // The "Por OS" steps need the OS one by one: made up from the example's count and production.
+  const withOrders = (month: FormulaInputs): FormulaInputs => (byOrder ? { ...month, orders: exampleOrdersFor(formula, month) } : month);
+  const result = useMemo(() => evaluateCommissionFormula(formula, withOrders(inputs)), [formula, inputs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const exampleOrders = useMemo(() => (byOrder ? exampleOrdersFor(formula, inputs) : []), [byOrder, formula, inputs]);
   const used = useMemo(() => usedSources(formula), [formula]);
-  const shownInputs: FormulaSource[] = used.length ? used : ['production', 'services'];
+  const shownInputs: FormulaSource[] = byOrder ? [...new Set<FormulaSource>(['production', 'services', ...used])] : used.length ? used : ['production', 'services'];
   const empty = formula.steps.length === 0;
 
   const scenarioValue = (factor: number) =>
-    evaluateCommissionFormula(formula, { ...inputs, production: inputs.production * factor, services: Math.round(inputs.services * factor), hours: inputs.hours * factor, days: Math.round(inputs.days * factor) }).value;
+    evaluateCommissionFormula(formula, withOrders({ ...inputs, production: inputs.production * factor, services: Math.round(inputs.services * factor), hours: inputs.hours * factor, days: Math.round(inputs.days * factor) })).value;
 
   const addStep = (kind: StepKind) => {
     setFormula((current) => {
@@ -610,6 +838,14 @@ export function FormulaBuilderDialog({ formula: initial, defaults, onApply, onCl
                   </label>
                 ))}
               </div>
+              {byOrder && exampleOrders.length ? (
+                <p className="flex items-start gap-1.5 text-[13px] leading-snug text-muted-foreground">
+                  <span>
+                    OS do exemplo: <span className="text-foreground">{summarizeOrders(exampleOrders)}</span>
+                  </span>
+                  <HelpDot label="OS do exemplo" text="Para as regras por OS, o exemplo separa algumas OS que seguem cada regra (tipo, dia, horário e valor) e divide o resto da produção entre as outras. Na folha, cada OS real do técnico é olhada uma a uma." />
+                </p>
+              ) : null}
             </section>
 
             <section className="space-y-3 rounded-xl border border-border bg-card p-4">
@@ -624,7 +860,7 @@ export function FormulaBuilderDialog({ formula: initial, defaults, onApply, onCl
                         <span className="min-w-0 text-muted-foreground">
                           {index + 1}. {line.label}
                         </span>
-                        <span className="shrink-0 tabular-nums">{formatFormulaValue(line.value, 'money')}</span>
+                        <span className="shrink-0 tabular-nums">{formatFormulaValue(line.value, line.unit === 'count' ? 'count' : 'money')}</span>
                       </li>
                     ))}
                   </ol>

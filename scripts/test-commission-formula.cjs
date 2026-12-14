@@ -211,3 +211,98 @@ test('withoutStep: removing a step leaves the ones that used it holding 0, never
   assert.deepEqual(f.validateCommissionFormula(trimmed), []);
   assert.deepEqual(trimmed.steps[0].of, { kind: 'number', value: 0 });
 });
+
+// ---- "Por OS": each OS of the month on its own -----------------------------------------------------------------
+
+const rule = (extra = {}) => ({ ...f.emptyOrderRule(), ...extra });
+const order = (type, value, date = '2026-03-04', time = '10:00') => ({ type, value, date, time });
+// 04/03/2026 is a Wednesday, 07/03 a Saturday, 08/03 a Sunday, 21/04 Tiradentes (a Tuesday).
+const MONTH = [
+  order('HIDRÁULICA - Vazamento', 300),
+  order('Hidraulica', 200, '2026-03-08'),
+  order('Elétrica', 150, '2026-03-07', '20:30'),
+  order('Desentupimento', 100, '2026-04-21', '02:00'),
+  order('Pintura', 1000),
+];
+
+test('per OS: a type pays a percentage of its own value, matched without accents or case', () => {
+  const formula = { steps: [{ id: 's1', label: 'Comissão', kind: 'orders', measure: 'pay', rules: [rule({ types: ['hidráulica'], pays: 'percent', value: 20 })], otherwise: null }] };
+  assert.deepEqual(f.validateCommissionFormula(formula), []);
+  const result = f.evaluateCommissionFormula(formula, inputs({ orders: MONTH }));
+  assert.equal(result.value, 100); // 20% of 300 + 200
+  assert.match(result.steps[0].text, /\(2\)/);
+});
+
+test('per OS: the first matching rule wins and the others pay what is set for them', () => {
+  const formula = {
+    steps: [{
+      id: 's1', label: '', kind: 'orders', measure: 'pay',
+      rules: [
+        rule({ days: ['sun', 'holiday'], pays: 'amount', value: 50 }),
+        rule({ types: ['desentup', 'hidraul'], pays: 'amount', value: 15 }),
+        rule({ from: '18:00', to: '06:00', pays: 'amount', value: 30 }),
+      ],
+      otherwise: { pays: 'percent', value: 10 },
+    }],
+  };
+  // Sunday hidráulica 50, holiday desentupimento 50, Wednesday hidráulica 15, Saturday 20:30 elétrica 30, pintura 10% = 100.
+  assert.equal(f.evaluateCommissionFormula(formula, inputs({ orders: MONTH })).value, 245);
+});
+
+test('per OS: OS value range, counting and summing the OS that match', () => {
+  const big = rule({ minValue: 250 });
+  const count = { steps: [{ id: 's1', label: '', kind: 'orders', measure: 'count', rules: [big, rule({ days: ['sat'] })], otherwise: null }] };
+  assert.equal(f.evaluateCommissionFormula(count, inputs({ orders: MONTH })).value, 3);
+  assert.equal(f.evaluateCommissionFormula(count, inputs({ orders: MONTH })).steps[0].unit, 'count');
+  const sum = { steps: [{ id: 's1', label: '', kind: 'orders', measure: 'production', rules: [rule({ maxValue: 200 })], otherwise: null }] };
+  assert.equal(f.evaluateCommissionFormula(sum, inputs({ orders: MONTH })).value, 450);
+});
+
+test('per OS: a step that reads it can feed the next ones, and no OS means nothing paid', () => {
+  const formula = {
+    steps: [
+      { id: 's1', label: 'Hidráulica', kind: 'orders', measure: 'production', rules: [rule({ types: ['hidrau'] })], otherwise: null },
+      { id: 's2', label: 'Comissão', kind: 'percent', of: step('s1'), percent: num(25) },
+    ],
+  };
+  assert.equal(f.evaluateCommissionFormula(formula, inputs({ orders: MONTH })).value, 125);
+  assert.equal(f.evaluateCommissionFormula(formula, inputs()).value, 0);
+  assert.equal(f.formulaUsesOrders(formula), true);
+  assert.equal(f.formulaUsesOrders({ steps: [formula.steps[1]] }), false);
+});
+
+test('per OS: Good Friday and Corpus Christi move with Easter', () => {
+  const h = f.nationalHolidays(2026); // Easter 05/04/2026
+  assert.ok(h.has('04-03') && h.has('06-04') && h.has('11-20') && h.has('12-25'));
+  assert.ok(!h.has('04-05'));
+});
+
+test('per OS: bad rules are refused with the step and the rule named', () => {
+  const bad = { steps: [{ id: 's1', label: '', kind: 'orders', measure: 'pay', rules: [rule({ from: '18:00', to: '' }), rule({ pays: 'percent', value: 120 }), rule({ minValue: 500, maxValue: 100 })], otherwise: null }] };
+  const errors = f.validateCommissionFormula(bad);
+  assert.ok(errors.some((e) => e.startsWith('Etapa 1, regra 1')));
+  assert.ok(errors.some((e) => e.startsWith('Etapa 1, regra 2')));
+  assert.ok(errors.some((e) => e.startsWith('Etapa 1, regra 3')));
+  assert.deepEqual(f.validateCommissionFormula({ steps: [{ id: 's1', label: '', kind: 'orders', measure: 'pay', rules: [], otherwise: null }] }), ['Etapa 1: crie pelo menos uma regra.']);
+  // Stored and read back the same.
+  const good = { steps: [{ id: 's1', label: 'x', kind: 'orders', measure: 'pay', rules: [rule({ types: ['A'], days: ['sun'], from: '18:00', to: '06:00', pays: 'percent', value: 10 })], otherwise: { pays: 'amount', value: 5 } }] };
+  assert.deepEqual(f.normalizeCommissionFormula(JSON.stringify(good)), good);
+});
+
+test('per OS: the example month keeps the count and the production and shows each rule working', () => {
+  const formula = { steps: [{ id: 's1', label: '', kind: 'orders', measure: 'pay', rules: [rule({ types: ['Hidráulica'], pays: 'percent', value: 20 }), rule({ days: ['sun'], pays: 'amount', value: 15 })], otherwise: null }] };
+  const orders = f.exampleOrdersFor(formula, { production: 10000, services: 42 });
+  assert.equal(orders.length, 42);
+  assert.ok(Math.abs(orders.reduce((sum, o) => sum + o.value, 0) - 10000) < 1);
+  const result = f.evaluateCommissionFormula(formula, inputs({ orders }));
+  assert.match(result.steps[0].text, /Hidráulica/);
+  assert.match(result.steps[0].text, /dom/);
+  assert.match(f.summarizeOrders(orders), /Outros serviços/);
+  assert.match(f.describeFormulaStep(formula, 0), /OS de Hidráulica paga 20% do valor/);
+});
+
+test('per OS: the folha passes the OS through the custom mode', () => {
+  const formula = { steps: [{ id: 's1', label: '', kind: 'orders', measure: 'pay', rules: [rule({ types: ['pintura'], pays: 'amount', value: 40 })], otherwise: null }] };
+  const value = rules.calculateCommissionValue({ mode: 'custom', totalServices: 1750, percentage: 0, baseSalary: 0, vrAllowance: 0, vaAllowance: 0, formula, orders: MONTH });
+  assert.equal(value, 40);
+});

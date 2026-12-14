@@ -370,7 +370,7 @@ function ProposalCard({ proposal, stale }: { proposal: CommissionProposal; stale
                 <li key={item}>{item}</li>
               ))}
             </ul>
-            <p className="mt-1.5">A equipe NextRotta resolve isso com você.</p>
+            <p className="mt-1.5">A equipe NextRotta já foi avisada e vai criar isso para vocês.</p>
           </div>
         </div>
       ) : null}

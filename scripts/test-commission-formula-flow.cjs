@@ -101,6 +101,28 @@ test('a condition: only after the goal', async () => {
   assert.equal((await folha()).commission_value, 0);
 });
 
+test('per OS on real OS: a Saturday-night hidráulica pays its own rule, the others pay what is left', async () => {
+  // One more OS: hidráulica on Saturday 10/10/2026 at 21:15, R$ 400.
+  await sql`INSERT INTO services (organization_id, order_code, technician_id, service_type, value, date_performed, time_performed, competence_month)
+            VALUES (${org}, ${`d-${Date.now()}`}, ${tech}, 'HIDRÁULICA - Vazamento', 400, '2026-10-10', '21:15', ${MONTH})`;
+  const rule = (extra) => ({ ...f.emptyOrderRule(), ...extra });
+  const formula = {
+    steps: [{
+      id: 's1', label: 'Comissão', kind: 'orders', measure: 'pay',
+      rules: [rule({ types: ['hidraulica'], days: ['sat', 'sun'], from: '18:00', to: '06:00', pays: 'percent', value: 25 })],
+      otherwise: { pays: 'amount', value: 10 },
+    }],
+  };
+  await configure({ commissionMode: 'custom', commissionFormula: formula });
+  forgetOrganizationSettings(org);
+  // 25% of 400 + 3 × R$ 10
+  assert.equal((await folha()).commission_value, 130);
+  const { getCommissionOrders } = require('../lib/payroll-utils.ts');
+  const orders = await getCommissionOrders(org, tech, MONTH);
+  assert.equal(orders.length, 4);
+  assert.ok(orders.some((item) => item.time === '21:15' && item.date === '2026-10-10'));
+});
+
 test('an empty formula cannot be saved as the way of paying (the API check), but pays 0 if it is already stored', async () => {
   const { parseOrganizationSettingsInput } = require('../lib/organization-settings.ts');
   const refused = parseOrganizationSettingsInput({ ...DEFAULT_ORGANIZATION_SETTINGS, commissionMode: 'custom', commissionFormula: { steps: [] } });

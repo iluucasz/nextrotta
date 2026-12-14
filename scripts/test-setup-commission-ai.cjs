@@ -45,6 +45,31 @@ test('a good proposal is run by the system with the company example and its own 
   assert.ok(proposal.inputs.some((input) => input.value.includes('400')));
 });
 
+test('a rule per type of service becomes a "Por OS" step, run on the OS of the company example', () => {
+  const rule = (extra) => ({ types: [], days: [], from: '', to: '', minValue: 0, maxValue: 0, pays: 'amount', value: 0, ...extra });
+  const args = {
+    resumo: '20% do valor das OS de hidráulica; desentupimento paga R$ 15 cada; as demais não pagam.',
+    etapas: [{ id: 's1', label: 'Comissão', kind: 'orders', measure: 'pay', rules: [rule({ types: ['hidráulica'], pays: 'percent', value: 20 }), rule({ types: ['desentup'], pays: 'amount', value: 15 })], otherwise: null }],
+    exemplo: { os: [{ tipo: 'Hidráulica', valor: 300, quantidade: 6 }, { tipo: 'Desentupimento', valor: 150, quantidade: 4, dia: 'domingo', hora: '25:99' }, { tipo: 'Elétrica', valor: 200, quantidade: 2 }] },
+    nao_suportado: [],
+  };
+  const { proposal, errors } = ai.readProposal(args, CONTEXT);
+  assert.equal(errors, undefined);
+  // 20% × 6 × 300 + 4 × 15
+  assert.match(proposal.commission.replace(/\s/g, ' '), /420,00/);
+  assert.ok(proposal.inputs.some((input) => input.label === 'OS' && input.value.includes('6 Hidráulica')));
+  assert.ok(proposal.inputs.some((input) => input.value.includes('2.800')), 'the production comes from the example OS');
+  // Without OS in the example, the system makes some up that show each rule.
+  const made = ai.readProposal({ ...args, exemplo: {} }, CONTEXT).proposal;
+  assert.ok(made.inputs.some((input) => input.label === 'OS' && input.value.includes('Hidráulica')));
+});
+
+test('the model knows the company service types and the per-OS step', () => {
+  const messages = ai.buildMessages({ ...CONTEXT, specialties: ['Hidráulica', 'Desentupimento'] }, []);
+  assert.match(messages[1].content, /Hidráulica, Desentupimento/);
+  assert.match(messages[0].content, /"kind":"orders"/);
+});
+
 test('a broken proposal comes back as errors for the model, never as a calculation', () => {
   const forward = { ...GOOD, etapas: [{ id: 's1', label: 'X', kind: 'percent', of: step('s2'), percent: num(10) }, GOOD.etapas[1]] };
   assert.ok(ai.readProposal(forward, CONTEXT).errors.length > 0);

@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useOrganizationSettings } from '@/hooks/use-organization-settings';
 import { defaultCompetenceMonth, hasPeriods, isPeriodKey, periodKeys, periodLabel } from '@/lib/pay-calendar';
-import { evaluateCommissionFormula, formulaUsesSource } from '@/lib/commission-formula';
+import { evaluateCommissionFormula, formulaUsesSource, type FormulaOrder } from '@/lib/commission-formula';
 import type { CommissionMode } from '@/lib/organization-settings';
 import { calculateServiceAward, valueOrDefault } from '@/lib/organization-settings';
 import {
@@ -91,6 +91,8 @@ type PayrollRow = {
   totalServicesValue: number;
   profitValue: number;
   serviceFortnightSummary: ServiceFortnightSummary;
+  /** The month's OS one by one, for a commission whose steps look at each OS. */
+  orders: FormulaOrder[];
   commissionPercentage: number;
   /** R$ per service, hour or day (the per_* modes). */
   commissionRate: number;
@@ -562,6 +564,12 @@ export default function PayrollPage() {
           (discount) => discount.technician_id === technician.id && discount.competence_month === competenceMonth,
         );
         const serviceCount = technicianServices.length;
+        const orders: FormulaOrder[] = technicianServices.map((service) => ({
+          type: service.service_type ?? '',
+          value: moneyValue(service.value),
+          date: String(service.date_performed ?? '').slice(0, 10),
+          time: service.time_performed ? String(service.time_performed).slice(0, 5) : null,
+        }));
         const commissionPercentage = valueOrDefault(technician.commission_percentage, organizationSettings.commissionPercentage);
         const commissionRate = valueOrDefault(technician.commission_rate, organizationSettings.commissionRate);
         const worked = workedByTechnician.get(technician.id);
@@ -591,6 +599,7 @@ export default function PayrollPage() {
               minimum: organizationSettings.commissionMinimum,
               maximum: organizationSettings.commissionMaximum,
               formula: organizationSettings.commissionFormula,
+              orders,
             });
         const discountsTotal = payrollItem
           ? roundMoney(payrollItem.discounts_total)
@@ -619,6 +628,7 @@ export default function PayrollPage() {
           totalServicesValue,
           profitValue: roundMoney(totalServicesValue - payrollNetTotal),
           serviceFortnightSummary: createServiceFortnightSummary(technicianServices),
+          orders,
           commissionPercentage,
           commissionRate,
           totalHours,
@@ -805,6 +815,7 @@ export default function PayrollPage() {
     minimum: organizationSettings.commissionMinimum,
     maximum: organizationSettings.commissionMaximum,
     formula: organizationSettings.commissionFormula,
+    orders: selectedRow?.orders ?? [],
     ...deductionOf(organizationSettings),
   };
   const isClosed = draftStatus === 'closed';
@@ -1053,9 +1064,10 @@ export default function PayrollPage() {
         va: moneyValue(draft.va_deduction),
         percentage: currentCommissionPercentage,
         rate,
+        orders: commissionContext.orders ?? [],
       });
       commissionHint = trace.steps.length
-        ? trace.steps.map((line, index) => `${index + 1}. ${line.label}: ${line.text} = ${money(line.value)}`).join('\n')
+        ? trace.steps.map((line, index) => `${index + 1}. ${line.label}: ${line.text} = ${line.unit === 'count' ? `${line.value} OS` : money(line.value)}`).join('\n')
         : 'O cálculo personalizado ainda não foi montado (Configurações → Pagamento).';
       if (trace.raw < 0) commissionHint += '\nO cálculo deu negativo: a comissão fica em R$ 0,00.';
     } else if (commissionMode === 'per_day') {

@@ -1,7 +1,8 @@
 // The "Personalizado" way of paying commission: the company builds its own calculation out of steps, each one
 // answering a small question ("what percentage of what?", "what is taken off?"). A step reads the month's data
 // (production, number of OS, hours, days), the technician's values (salary, VR, VA, percentage, rate), plain
-// numbers, or the result of an earlier step; the last step is the commission.
+// numbers, or the result of an earlier step; the last step is the commission. A "Por OS" step looks at each OS of
+// the month on its own (its type, day, time and value), for rules like "hidráulica pays 20%" or "Sunday pays R$ 15".
 //
 // Pure and dependency-free on purpose: the server (folha), the screens (Folha, Configurações and the builder's
 // live example) and the worker use the same functions, so the example the admin sees is what gets calculated.
@@ -65,10 +66,57 @@ export type FormulaStep =
   | (StepBase & { kind: 'at_least'; of: Operand; limit: Operand })
   | (StepBase & { kind: 'at_most'; of: Operand; limit: Operand })
   | (StepBase & { kind: 'tiers'; measure: Operand; style: 'reached' | 'progressive'; pays: 'amount' | 'percent'; tiers: Tier[] })
-  | (StepBase & { kind: 'condition'; left: Operand; op: CompareOp; right: Operand; then: Operand; otherwise: Operand });
+  | (StepBase & { kind: 'condition'; left: Operand; op: CompareOp; right: Operand; then: Operand; otherwise: Operand })
+  | (StepBase & { kind: 'orders'; measure: OrdersMeasure; rules: OrderRule[]; otherwise: { pays: 'amount' | 'percent'; value: number } | null });
 
 export type StepKind = FormulaStep['kind'];
-export const STEP_KINDS: StepKind[] = ['percent', 'multiply', 'divide', 'add', 'subtract', 'at_least', 'at_most', 'tiers', 'condition'];
+export const STEP_KINDS: StepKind[] = ['percent', 'multiply', 'divide', 'add', 'subtract', 'at_least', 'at_most', 'tiers', 'condition', 'orders'];
+
+/** A day an OS can fall on: the days of the week and the national holidays. */
+export type OrderDay = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun' | 'holiday';
+export const ORDER_DAYS: OrderDay[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'holiday'];
+export const ORDER_DAY_LABEL: Record<OrderDay, string> = { mon: 'seg', tue: 'ter', wed: 'qua', thu: 'qui', fri: 'sex', sat: 'sáb', sun: 'dom', holiday: 'feriado' };
+
+/**
+ * Which OS a rule of a "Por OS" step is about. Every condition that is set must hold; an empty one lets everything
+ * through (no types = any type, no days = any day, no time = any time, 0 = no value limit).
+ */
+export interface OrderMatch {
+  /** The OS type (its "Especialidade") contains one of these words, ignoring accents and case. */
+  types: string[];
+  days: OrderDay[];
+  /** Time window "HH:MM" to "HH:MM"; crosses midnight when it starts later than it ends (18:00 to 06:00). */
+  from: string;
+  to: string;
+  /** OS value range in R$. */
+  minValue: number;
+  maxValue: number;
+}
+
+export interface OrderRule extends OrderMatch {
+  /** What each matching OS pays: R$ per OS, or a percentage of the OS value (only when the step pays). */
+  pays: 'amount' | 'percent';
+  value: number;
+}
+
+/**
+ * pay: each OS pays its first matching rule (the others pay `otherwise`, or nothing); count: how many OS match a rule;
+ * production: the value of the OS that match a rule.
+ */
+export type OrdersMeasure = 'pay' | 'count' | 'production';
+
+/** One OS of the month, as the "Por OS" steps read it. */
+export interface FormulaOrder {
+  type: string;
+  value: number;
+  /** "YYYY-MM-DD". */
+  date: string;
+  /** "HH:MM" (or with seconds); null when the OS has no time. */
+  time?: string | null;
+}
+
+export const MAX_ORDER_RULES = 20;
+const MAX_RULE_TYPES = 20;
 
 export interface CommissionFormula {
   steps: FormulaStep[];
@@ -91,6 +139,8 @@ export interface FormulaInputs {
   va: number;
   percentage: number;
   rate: number;
+  /** The month's OS one by one: only the "Por OS" steps read them (none = no OS). */
+  orders?: FormulaOrder[];
 }
 
 export const ZERO_INPUTS: FormulaInputs = { production: 0, services: 0, hours: 0, days: 0, salary: 0, vr: 0, va: 0, percentage: 0, rate: 0 };
@@ -190,9 +240,47 @@ function readStep(value: unknown): FormulaStep | null {
       const op = COMPARE_OPS.includes(value.op as CompareOp) ? (value.op as CompareOp) : null;
       return left && right && then && otherwise && op ? { ...base, kind: 'condition', left, op, right, then, otherwise } : null;
     }
+    case 'orders': {
+      const measure = value.measure === 'pay' || value.measure === 'count' || value.measure === 'production' ? value.measure : null;
+      if (!measure || !Array.isArray(value.rules)) return null;
+      const rules: OrderRule[] = [];
+      for (const item of value.rules) {
+        const rule = readOrderRule(item);
+        if (!rule) return null;
+        rules.push(rule);
+      }
+      let otherwise: { pays: 'amount' | 'percent'; value: number } | null = null;
+      if (isRecord(value.otherwise)) {
+        const amount = finite(value.otherwise.value);
+        const pays = value.otherwise.pays === 'percent' ? 'percent' : value.otherwise.pays === 'amount' ? 'amount' : null;
+        if (amount === null || !pays) return null;
+        otherwise = { pays, value: amount };
+      }
+      return { ...base, kind: 'orders', measure, rules, otherwise };
+    }
     default:
       return null;
   }
+}
+
+const TIME_TEXT = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function readOrderRule(value: unknown): OrderRule | null {
+  if (!isRecord(value)) return null;
+  const types = Array.isArray(value.types) ? value.types.filter((item): item is string => typeof item === 'string').map((item) => item.trim().slice(0, 60)).filter(Boolean) : [];
+  const days = Array.isArray(value.days) ? ORDER_DAYS.filter((day) => (value.days as unknown[]).includes(day)) : [];
+  const text = (item: unknown) => (typeof item === 'string' ? item.trim().slice(0, 5) : '');
+  const pays = value.pays === 'percent' ? 'percent' : 'amount';
+  return {
+    types: [...new Set(types)],
+    days,
+    from: text(value.from),
+    to: text(value.to),
+    minValue: finite(value.minValue) ?? 0,
+    maxValue: finite(value.maxValue) ?? 0,
+    pays,
+    value: finite(value.value) ?? 0,
+  };
 }
 
 /** Reads a stored formula (an object, or its JSON text). Returns null when it is not a formula at all. */
@@ -281,6 +369,27 @@ export function validateCommissionFormula(formula: CommissionFormula): string[] 
         checkOperand(step.then, 'então', position);
         checkOperand(step.otherwise, 'senão', position);
         break;
+      case 'orders': {
+        if (!step.rules.length) errors.push(`Etapa ${position}: crie pelo menos uma regra.`);
+        if (step.rules.length > MAX_ORDER_RULES) errors.push(`Etapa ${position}: no máximo ${MAX_ORDER_RULES} regras.`);
+        step.rules.forEach((rule, ruleIndex) => {
+          const where = `Etapa ${position}, regra ${ruleIndex + 1}`;
+          if (rule.types.length > MAX_RULE_TYPES) errors.push(`${where}: no máximo ${MAX_RULE_TYPES} tipos de serviço.`);
+          if ((rule.from || rule.to) && !(TIME_TEXT.test(rule.from) && TIME_TEXT.test(rule.to))) errors.push(`${where}: informe o horário de início e de fim (HH:MM).`);
+          if (rule.from && rule.from === rule.to) errors.push(`${where}: o horário de início e de fim não podem ser iguais.`);
+          if (!(rule.minValue >= 0 && rule.maxValue >= 0 && rule.minValue <= MAX_NUMBER && rule.maxValue <= MAX_NUMBER)) errors.push(`${where}: os valores da OS não podem ser negativos.`);
+          if (rule.minValue > 0 && rule.maxValue > 0 && rule.maxValue < rule.minValue) errors.push(`${where}: o valor máximo da OS é menor que o mínimo.`);
+          if (step.measure === 'pay') {
+            if (!(rule.value >= 0 && rule.value <= MAX_NUMBER)) errors.push(`${where}: o valor pago não pode ser negativo.`);
+            if (rule.pays === 'percent' && rule.value > 100) errors.push(`${where}: a porcentagem deve ficar entre 0 e 100.`);
+          }
+        });
+        if (step.measure === 'pay' && step.otherwise) {
+          if (!(step.otherwise.value >= 0 && step.otherwise.value <= MAX_NUMBER)) errors.push(`Etapa ${position}: o valor das demais OS não pode ser negativo.`);
+          if (step.otherwise.pays === 'percent' && step.otherwise.value > 100) errors.push(`Etapa ${position}: a porcentagem das demais OS deve ficar entre 0 e 100.`);
+        }
+        break;
+      }
     }
     earlier.add(step.id);
   });
@@ -311,8 +420,113 @@ function operandsOf(step: FormulaStep): Operand[] {
       return [step.measure];
     case 'condition':
       return [step.left, step.right, step.then, step.otherwise];
+    case 'orders':
+      return [];
   }
 }
+
+/** Whether some step looks at the OS one by one (the folha then reads each OS of the month). */
+export function formulaUsesOrders(formula: CommissionFormula | null | undefined): boolean {
+  return Boolean(formula?.steps.some((step) => step.kind === 'orders'));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// One OS against a rule
+// ---------------------------------------------------------------------------------------------------------------
+
+const fold = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+
+/** Easter Sunday (Gregorian), as [month 1-12, day]. */
+function easter(year: number): [number, number] {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = Math.floor(b / 4);
+  const e = b % 4;
+  const f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4);
+  const k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31);
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return [month, day];
+}
+
+const holidayCache = new Map<number, Set<string>>();
+
+/** The national holidays of a year as "MM-DD" (Carnaval is not a national holiday; state and city ones are not known). */
+export function nationalHolidays(year: number): Set<string> {
+  const cached = holidayCache.get(year);
+  if (cached) return cached;
+  const [month, day] = easter(year);
+  const shift = (offset: number) => {
+    const date = new Date(Date.UTC(year, month - 1, day + offset));
+    return `${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
+  };
+  const fixed = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '12-25', ...(year >= 2024 ? ['11-20'] : [])];
+  const set = new Set([...fixed, shift(-2), shift(60)]);
+  holidayCache.set(year, set);
+  return set;
+}
+
+const WEEK: OrderDay[] = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+
+function dayMatches(date: string, days: OrderDay[]): boolean {
+  if (!days.length) return true;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  if (days.includes('holiday') && nationalHolidays(year).has(`${match[2]}-${match[3]}`)) return true;
+  return days.includes(WEEK[new Date(Date.UTC(year, month - 1, day)).getUTCDay()]);
+}
+
+const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+function timeMatches(time: string | null | undefined, from: string, to: string): boolean {
+  if (!from || !to) return true;
+  if (!time || !/^\d{2}:\d{2}/.test(time)) return false;
+  const at = minutes(time);
+  const start = minutes(from);
+  const end = minutes(to);
+  return start < end ? at >= start && at < end : at >= start || at < end;
+}
+
+/** Whether an OS is one the rule is about. */
+export function orderMatches(order: FormulaOrder, rule: OrderMatch): boolean {
+  if (rule.types.length) {
+    const type = fold(order.type || '');
+    if (!rule.types.some((word) => type.includes(fold(word)))) return false;
+  }
+  if (!dayMatches(order.date, rule.days)) return false;
+  if (!timeMatches(order.time, rule.from, rule.to)) return false;
+  const value = Number(order.value) || 0;
+  if (rule.minValue > 0 && value < rule.minValue) return false;
+  if (rule.maxValue > 0 && value > rule.maxValue) return false;
+  return true;
+}
+
+/** The rule in words, without numbers of the month: "de Hidráulica ou Elétrica, no fim de semana, das 18:00 às 06:00". */
+export function describeOrderMatch(rule: OrderMatch): string {
+  const parts: string[] = [];
+  if (rule.types.length) parts.push(`de ${rule.types.join(' ou ')}`);
+  if (rule.days.length) {
+    const set = new Set(rule.days);
+    const weekend = set.size === 2 && set.has('sat') && set.has('sun');
+    const workdays = set.size === 5 && ['mon', 'tue', 'wed', 'thu', 'fri'].every((day) => set.has(day as OrderDay));
+    const labels = ORDER_DAYS.filter((day) => set.has(day)).map((day) => ORDER_DAY_LABEL[day]);
+    parts.push(weekend ? 'no fim de semana' : workdays ? 'em dia útil' : `em ${labels.length > 1 ? `${labels.slice(0, -1).join(', ')} e ${labels[labels.length - 1]}` : labels[0]}`);
+  }
+  if (rule.from && rule.to) parts.push(`das ${rule.from} às ${rule.to}`);
+  if (rule.minValue > 0 && rule.maxValue > 0) parts.push(`de ${money.format(rule.minValue)} a ${money.format(rule.maxValue)}`);
+  else if (rule.minValue > 0) parts.push(`a partir de ${money.format(rule.minValue)}`);
+  else if (rule.maxValue > 0) parts.push(`até ${money.format(rule.maxValue)}`);
+  return parts.length ? `OS ${parts.join(', ')}` : 'Qualquer OS';
+}
+
+const describePay = (pays: 'amount' | 'percent', value: number) => (pays === 'amount' ? `${money.format(value)} cada` : `${plain.format(value)}% do valor`);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Running
@@ -368,6 +582,7 @@ export const STEP_NAMES: Record<StepKind, string> = {
   at_most: 'Máximo',
   tiers: 'Faixas',
   condition: 'Condição',
+  orders: 'Por OS',
 };
 
 export function stepName(step: FormulaStep, index: number): string {
@@ -442,6 +657,8 @@ function stepUnit(step: FormulaStep, units: Map<string, FormulaUnit>): FormulaUn
       return 'money';
     case 'condition':
       return knownUnit(step.then, units) ?? knownUnit(step.otherwise, units) ?? 'money';
+    case 'orders':
+      return step.measure === 'count' ? 'count' : 'money';
   }
 }
 
@@ -497,6 +714,15 @@ export function describeFormulaStep(formula: CommissionFormula, index: number): 
     }
     case 'condition':
       return `Se ${op(step.left, 'left')} ${COMPARE_LABEL[step.op]} ${op(step.right, 'right')}, vale ${op(step.then, 'then')}; senão, ${op(step.otherwise, 'otherwise')}`;
+    case 'orders': {
+      if (step.measure !== 'pay') {
+        const which = step.rules.map((rule) => describeOrderMatch(rule)).join('; ou ');
+        return `${step.measure === 'count' ? 'Quantas OS' : 'Valor das OS'}: ${which}`;
+      }
+      const rules = step.rules.map((rule) => `${describeOrderMatch(rule)} paga ${describePay(rule.pays, rule.value)}`);
+      if (step.otherwise) rules.push(`as demais pagam ${describePay(step.otherwise.pays, step.otherwise.value)}`);
+      return rules.join('; ');
+    }
   }
 }
 
@@ -593,6 +819,37 @@ export function evaluateCommissionFormula(formula: CommissionFormula, inputs: Fo
         text = `${shown(step.left, 'left')} ${holds ? COMPARE_LABEL[step.op] : `não ${COMPARE_LABEL[step.op]}`} ${shown(step.right, 'right')}: vale ${shown(holds ? step.then : step.otherwise, holds ? 'then' : 'otherwise')}`;
         break;
       }
+      case 'orders': {
+        const orders = inputs.orders ?? [];
+        if (step.measure === 'pay') {
+          // Each OS pays its first matching rule; what matched each rule is summed up in the sentence.
+          const groups = [...step.rules.map(() => ({ count: 0, total: 0 })), { count: 0, total: 0 }];
+          for (const order of orders) {
+            const index = step.rules.findIndex((rule) => orderMatches(order, rule));
+            const rule = index >= 0 ? step.rules[index] : step.otherwise;
+            if (!rule) continue;
+            const pay = rule.pays === 'amount' ? rule.value : (Number(order.value) || 0) * (rule.value / 100);
+            const group = groups[index >= 0 ? index : step.rules.length];
+            group.count += 1;
+            group.total += pay;
+            value += pay;
+          }
+          const parts = groups
+            .map((group, index) => {
+              if (!group.count) return null;
+              const name = index < step.rules.length ? describeOrderMatch(step.rules[index]) : 'Demais OS';
+              return `${name} (${group.count}): ${money.format(cents(group.total))}`;
+            })
+            .filter(Boolean);
+          text = parts.length ? parts.join(' + ') : 'Nenhuma OS do mês entra nas regras';
+        } else {
+          const matched = orders.filter((order) => step.rules.some((rule) => orderMatches(order, rule)));
+          value = step.measure === 'count' ? matched.length : matched.reduce((total, order) => total + (Number(order.value) || 0), 0);
+          const which = step.rules.map((rule) => describeOrderMatch(rule)).join('; ou ');
+          text = step.measure === 'count' ? `${which}: ${matched.length} OS` : `${which}: ${matched.length} OS somando ${money.format(cents(value))}`;
+        }
+        break;
+      }
     }
 
     value = cents(value);
@@ -649,7 +906,14 @@ export function newFormulaStep(kind: StepKind, id: string, previousId: string | 
       return { id, label: '', kind, measure: src('services'), style: 'progressive', pays: 'amount', tiers: [{ from: 0, value: 0 }] };
     case 'condition':
       return { id, label: '', kind, left: src('production'), op: 'gte', right: src('salary'), then: start, otherwise: num(0) };
+    case 'orders':
+      return { id, label: '', kind, measure: 'pay', rules: [emptyOrderRule()], otherwise: null };
   }
+}
+
+/** A rule that matches every OS and pays nothing yet. */
+export function emptyOrderRule(): OrderRule {
+  return { types: [], days: [], from: '', to: '', minValue: 0, maxValue: 0, pays: 'amount', value: 0 };
 }
 
 export interface FormulaTemplate {
@@ -778,7 +1042,63 @@ export function withoutStep(formula: CommissionFormula, id: string): CommissionF
           return { ...step, measure: fix(step.measure) };
         case 'condition':
           return { ...step, left: fix(step.left), right: fix(step.right), then: fix(step.then), otherwise: fix(step.otherwise) };
+        case 'orders':
+          return step;
       }
     });
   return { steps };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The OS of an example month
+// ---------------------------------------------------------------------------------------------------------------
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** A date of March 2026 on this day (holiday: 21/04/2026, Tiradentes). */
+function exampleDate(days: OrderDay[]): string {
+  if (!days.length) return '2026-03-04';
+  if (days.includes('holiday') && days.length === 1) return '2026-04-21';
+  const day = days.find((item) => item !== 'holiday') ?? 'wed';
+  // 01/03/2026 is a Sunday.
+  return `2026-03-${String(1 + WEEK.indexOf(day)).padStart(2, '0')}`;
+}
+
+/**
+ * The OS of an example month that fits the numbers given (count and production) and shows every rule working: a few
+ * OS for each rule of the "Por OS" steps, the rest as plain weekday OS sharing what is left of the production.
+ */
+export function exampleOrdersFor(formula: CommissionFormula, inputs: Pick<FormulaInputs, 'production' | 'services'>): FormulaOrder[] {
+  const total = Math.max(0, Math.round(inputs.services));
+  if (!total) return [];
+  const production = Math.max(0, inputs.production);
+  const average = cents(production / total) || 250;
+  const rules = formula.steps.flatMap((step) => (step.kind === 'orders' ? step.rules : [])).slice(0, 10);
+  const orders: FormulaOrder[] = [];
+  const each = Math.max(1, Math.min(5, Math.floor(total / Math.max(1, rules.length + 1))));
+  for (const rule of rules) {
+    if (orders.length >= total) break;
+    const value =
+      rule.minValue > 0 && rule.maxValue > 0 ? (rule.minValue + rule.maxValue) / 2 : rule.minValue > 0 ? rule.minValue * 1.2 : rule.maxValue > 0 ? rule.maxValue * 0.8 : average;
+    for (let i = 0; i < each && orders.length < total; i += 1) {
+      orders.push({ type: capitalize(rule.types[0] ?? 'Serviço'), value: cents(value), date: exampleDate(rule.days), time: rule.from || '10:00' });
+    }
+  }
+  const rest = total - orders.length;
+  if (rest > 0) {
+    const used = orders.reduce((sum, order) => sum + order.value, 0);
+    const left = Math.max(0, production - used);
+    const value = cents(left / rest);
+    for (let i = 0; i < rest; i += 1) orders.push({ type: 'Outros serviços', value, date: '2026-03-04', time: '10:00' });
+    // The last one takes the rounding, so the example adds up to the production given.
+    orders[orders.length - 1].value = cents(left - value * (rest - 1));
+  }
+  return orders;
+}
+
+/** The example OS in a few words: "5 Hidráulica, 37 Outros serviços". */
+export function summarizeOrders(orders: FormulaOrder[]): string {
+  const counts = new Map<string, number>();
+  for (const order of orders) counts.set(order.type || 'Sem tipo', (counts.get(order.type || 'Sem tipo') ?? 0) + 1);
+  return [...counts].map(([type, count]) => `${count} ${type}`).join(', ');
 }

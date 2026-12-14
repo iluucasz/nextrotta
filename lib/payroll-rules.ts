@@ -1,7 +1,7 @@
 // The folha's arithmetic, in one place: the server (preview, calculate) and the Folha screen use the same
 // functions, so what the admin sees while editing is what the system would have calculated.
 // Dependency-free on purpose (also read by the tests). Relative imports only.
-import { commissionFromFormula, formulaUsesSource, type CommissionFormula } from './commission-formula';
+import { commissionFromFormula, formulaUsesSource, type CommissionFormula, type FormulaOrder } from './commission-formula';
 import type { BenefitPayment, CommissionMode, OrganizationSettings, ServiceAwardTier } from './organization-settings';
 
 export function roundCents(value: number | string | null | undefined): number {
@@ -129,6 +129,8 @@ export interface CommissionInput extends BenefitDeduction {
   maximum?: number;
   /** The company's own calculation (the custom mode). */
   formula?: CommissionFormula | null;
+  /** The month's OS one by one (type, value, date, time): the custom steps that pay per OS read them. */
+  orders?: FormulaOrder[];
 }
 
 /**
@@ -171,6 +173,7 @@ export function calculateCommissionValue(input: CommissionInput): number {
         va: input.vaAllowance,
         percentage: input.percentage,
         rate,
+        orders: input.orders ?? [],
       });
       break;
     default:

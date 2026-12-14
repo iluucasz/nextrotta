@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
         vaAllowance: answers.va === 'no' ? 0 : answers.vaAllowance,
         payFrequency: answers.payFrequency ? PAY_FREQUENCY[answers.payFrequency] : undefined,
         hasAward: answers.hasAward ? answers.hasAward === 'yes' : undefined,
+        specialties: answers.specialties,
       },
     });
     return NextResponse.json({ item });

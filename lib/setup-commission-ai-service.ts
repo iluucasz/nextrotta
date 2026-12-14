@@ -1,6 +1,7 @@
 import { chat, DeepSeekError, isDeepSeekConfigured, type ChatMessage, type ChatUsage } from './ai/deepseek';
 import { sql } from './db';
 import { hasAccepted } from './legal/acceptance';
+import { notifyPlatform } from './platform/notice-alerts';
 import { getPlatformSettings } from './platform/settings';
 import {
   DAILY_CALL_LIMIT,
@@ -42,6 +43,33 @@ async function recordUsage(organizationId: string, userId: string, usage: ChatUs
   }
 }
 
+/**
+ * Something the company pays that the system cannot calculate yet: the NextRotta admins hear about it right away, since
+ * it has to be built. One open notice per company, updated as the conversation goes.
+ */
+async function reportGap(organizationId: string, context: CommissionAiContext, unsupported: string[]) {
+  try {
+    await notifyPlatform({
+      organizationId,
+      category: 'growth',
+      severity: 'warning',
+      audience: 'owner',
+      title: `Comissão pede o que o sistema ainda não calcula${context.organizationName ? `: ${context.organizationName}` : ''}`,
+      body: [
+        'Na configuração inicial, a IA não conseguiu montar esta parte da comissão. É preciso criar no sistema:',
+        ...unsupported.map((item) => `• ${item}`),
+        '',
+        'Como a empresa descreveu:',
+        context.description,
+      ].join('\n'),
+      href: `/plataforma/organizacoes/${organizationId}`,
+      dedupeKey: `setup:commission-gap:${organizationId}`,
+    });
+  } catch (error) {
+    console.error('[setup-ai] could not notify the team:', error);
+  }
+}
+
 /** One turn: the next question, or a proposal the system already checked and ran. */
 export async function nextCommissionAiTurn(input: {
   organizationId: string;
@@ -80,6 +108,7 @@ export async function nextCommissionAiTurn(input: {
         const read = readProposal(args, input.context);
         if (read.proposal) {
           await recordUsage(input.organizationId, input.userId, usage, 'proposal');
+          if (read.proposal.unsupported.length) await reportGap(input.organizationId, input.context, read.proposal.unsupported);
           return { role: 'assistant', kind: 'proposal', proposal: read.proposal };
         }
         // Back to the model with what is wrong; the company never sees a broken calculation.
