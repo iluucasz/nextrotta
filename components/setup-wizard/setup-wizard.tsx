@@ -289,7 +289,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
           className="fixed inset-0 z-50 flex h-[100dvh] flex-col bg-background text-foreground outline-none data-[state=open]:animate-in data-[state=open]:fade-in-0"
         >
           {/* Top bar */}
-          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 sm:h-16 sm:px-6">
+          <header className="sw-zoom flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 sm:h-16 sm:px-6">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <Route className="h-[18px] w-[18px]" />
             </span>
@@ -321,7 +321,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
 
           <div className="flex min-h-0 flex-1">
             {!done ? (
-              <aside className="hidden w-72 shrink-0 border-r border-border bg-card px-6 py-8 lg:block">
+              <aside className="sw-zoom hidden w-72 shrink-0 border-r border-border bg-card px-6 py-8 lg:block">
                 <SectionRoute axis="y" sections={sections} current={currentSection} answers={answers} context={context} onJump={edit} />
               </aside>
             ) : null}
@@ -331,7 +331,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
             ) : (
               <main className="flex min-w-0 flex-1 flex-col">
                 <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" aria-live="polite">
-                  <div className="mx-auto w-full max-w-2xl space-y-3 px-4 py-6 sm:px-6 sm:py-8">
+                  <div className="sw-zoom mx-auto w-full max-w-2xl space-y-3 px-4 py-6 sm:px-6 sm:py-8 min-[1600px]:max-w-3xl">
                     {items.map((item) => (
                       <div key={item.key}>{item.node}</div>
                     ))}
@@ -339,7 +339,7 @@ function SetupChat({ payload }: { payload: SetupPayload }) {
                 </div>
 
                 <div className="shrink-0 border-t border-border bg-card/95 backdrop-blur">
-                  <div data-setup-composer className="mx-auto w-full max-w-2xl space-y-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-6">
+                  <div data-setup-composer className="sw-zoom mx-auto w-full max-w-2xl min-[1600px]:max-w-3xl space-y-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-6">
                     {error ? <ModalNotice tone="error">{error}</ModalNotice> : null}
                     {current ? (
                       typing ? (
@@ -589,7 +589,7 @@ function DoneView({ followUps, usesPorto, onClose }: { followUps: string[]; uses
 
   return (
     <main className="flex min-w-0 flex-1 items-start justify-center overflow-y-auto px-4 py-10 sm:items-center sm:py-12">
-      <div className="sw-enter w-full max-w-md text-center">
+      <div className="sw-enter sw-zoom w-full max-w-md text-center">
         <span className="sw-done-mark mx-auto flex h-16 w-16 items-center justify-center rounded-full text-white shadow-[0_10px_30px_#1f9d7440]">
           <Check className="h-8 w-8" strokeWidth={3} />
         </span>

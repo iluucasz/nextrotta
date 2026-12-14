@@ -92,6 +92,19 @@
   background: #1f9d74;
 }
 
+/* Big screens: the whole window grows (text, buttons, the route), not only the empty space around a notebook-sized
+   column. Applied to the blocks, never to the full-screen layer itself, so the layout still fits the viewport. */
+@media (min-width: 1600px) and (min-height: 760px) {
+  .sw-zoom {
+    zoom: 1.15;
+  }
+}
+@media (min-width: 2000px) and (min-height: 860px) {
+  .sw-zoom {
+    zoom: 1.3;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sw-typing span,
   .sw-enter {
