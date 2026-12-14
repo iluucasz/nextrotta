@@ -24,6 +24,8 @@ Padrão para empresas **vitalícias** (sem cobrança, sem plano a contratar). Ma
 - [ ] Dados pessoais dos técnicos entram na LGPD: peça só o necessário e por canal que o cliente controle
 
 ## 3. Regras de pagamento (Configurações)
+> Empresa criada depois de 14/12/2026 responde isto sozinha no primeiro acesso (assistente "Configuração da empresa"): as respostas chegam no sino do painel e ficam no detalhe da empresa. Use a lista abaixo só para o que ficou em aberto ou para conferir com um exemplo real de folha.
+
 Peça por escrito e, de preferência, com um exemplo real de folha de um técnico para conferir o cálculo.
 - [ ] **Modo de comissão:** excedente, percentual, por OS, por hora, por dia ou nenhuma
   - [ ] Percentual ou valor, e mínimo e máximo do mês, se houver

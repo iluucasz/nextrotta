@@ -21,6 +21,7 @@ import {
 import { AssistantWidget } from '@/components/assistant/widget';
 import { LegalGate } from '@/components/legal-gate';
 import { PasswordGate } from '@/components/password-gate';
+import { SetupWizard, SetupWizardButton } from '@/components/setup-wizard/setup-wizard';
 import {
   Bell,
   BookOpen,
@@ -576,6 +577,7 @@ export function AppShell({ children, role, userName }: AppShellProps) {
   const [previewMode, setPreviewMode] = useState(false);
   const [impersonationMode, setImpersonationMode] = useState(false);
   const [legalResolved, setLegalResolved] = useState(false);
+  const [passwordResolved, setPasswordResolved] = useState(false);
   const [organizationStatus, setOrganizationStatus] = useState<OrganizationStatusInfo | null>(null);
 
   useEffect(() => {
@@ -752,6 +754,7 @@ export function AppShell({ children, role, userName }: AppShellProps) {
           <ProfileSummary role={role} userName={userName} />
         </div>
         <div className="flex items-center gap-2">
+          {previewMode || role !== 'admin' ? null : <SetupWizardButton />}
           {previewMode || role !== 'admin' ? null : <NotificationsBell />}
           {previewMode ? null : <SupportActions compact basePath={role === 'admin' ? '/admin/suporte' : '/dashboard/suporte'} />}
           {/* Hidden during preview: it sits next to the banner's "Sair do modo preview" and reads
@@ -949,6 +952,7 @@ export function AppShell({ children, role, userName }: AppShellProps) {
           <div className="flex items-center gap-1.5">
             {previewMode ? null : (
               <>
+                {role === 'admin' ? <SetupWizardButton /> : null}
                 {role === 'admin' ? <NotificationsBell /> : null}
                 <SupportActions quiet basePath={role === 'admin' ? '/admin/suporte' : '/dashboard/suporte'} />
                 <span className="mx-2.5 h-8 w-px bg-border" aria-hidden="true" />
@@ -964,7 +968,9 @@ export function AppShell({ children, role, userName }: AppShellProps) {
       {role === 'admin' && !previewMode ? <AssistantWidget /> : null}
       <LegalGate enabled={role === 'admin' && !previewMode && !impersonationMode} onResolved={() => setLegalResolved(true)} />
       {/* Only after the terms window (admins) is out of the way. */}
-      <PasswordGate enabled={!previewMode && !impersonationMode && (role !== 'admin' || legalResolved)} />
+      <PasswordGate enabled={!previewMode && !impersonationMode && (role !== 'admin' || legalResolved)} onResolved={() => setPasswordResolved(true)} />
+      {/* The company's first configuration: only after the terms and the password, opened by itself once per session. */}
+      {role === 'admin' && !previewMode ? <SetupWizard autoOpen={legalResolved && passwordResolved && !impersonationMode} /> : null}
       </div>
     </>
   );

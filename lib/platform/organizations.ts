@@ -4,7 +4,7 @@ import { createLoginHandoff } from '../auth-handoff';
 import { recordAudit } from '../audit';
 import { createClosingBackup } from '../backup/service';
 import { cancelBilling } from '../billing/billing';
-import { checkLimit } from '../billing/entitlements';
+import { checkLimit, enabledFeatures, getEntitlements } from '../billing/entitlements';
 import { sql } from '../db';
 import { mercadoPagoMissingConfig } from '../mercadopago/config';
 import { providerToken } from '../vehicles/fines-provider';
@@ -12,6 +12,8 @@ import { getOrganizationSettings, saveOrganizationSettings } from '../organizati
 import { applyPayPreset, isPayPreset } from '../pay-presets';
 import { calculateSubscriptionValue, type BillingCycle } from '../plans';
 import { getAccessById } from '../organization-access';
+import { setupFollowUps, summarizeSetup } from '../setup-wizard';
+import { getSetupRecord } from '../setup-wizard-store';
 import { getRootDomain, isValidOrganizationSlug, resolveHost } from '../tenant-host';
 import type { OrganizationStatus } from '../types';
 import { getInstanceStatus } from '../whatsapp/instance';
@@ -173,7 +175,15 @@ export async function getOrganizationDetail(organizationId: string) {
           AND started_at >= date_trunc('month', NOW() AT TIME ZONE 'America/Sao_Paulo') AT TIME ZONE 'America/Sao_Paulo') AS "runsThisMonth"
     `,
   ]);
-  const access = await getAccessById(organizationId);
+  const [access, setupRecord, entitlements] = await Promise.all([getAccessById(organizationId), getSetupRecord(organizationId), getEntitlements(organizationId)]);
+  // The company's own answers in the first configuration (lib/setup-wizard.ts): what the team would ask in a meeting.
+  const setupContext = { features: enabledFeatures(entitlements) };
+  const setup = {
+    status: setupRecord.status,
+    completedAt: setupRecord.completedAt,
+    summary: summarizeSetup(setupRecord.answers, setupContext),
+    followUps: setupRecord.status === 'completed' ? setupFollowUps(setupRecord.answers, setupContext) : [],
+  };
 
   return {
     organization: serializeOrganization(organization),
@@ -188,6 +198,7 @@ export async function getOrganizationDetail(organizationId: string) {
     provisioning,
     subscription,
     access: access ? { level: access.level, readOnlyUntil: access.readOnlyUntil, since: access.since } : null,
+    setup,
   };
 }
 

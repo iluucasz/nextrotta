@@ -19,7 +19,7 @@ let cleared = false;
  * choose their own, this window stays open and can't be dismissed. It waits for `enabled`, so the terms window
  * ("Antes de continuar") always comes first.
  */
-export function PasswordGate({ enabled }: { enabled: boolean }) {
+export function PasswordGate({ enabled, onResolved }: { enabled: boolean; onResolved?: () => void }) {
   const [required, setRequired] = useState(false);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -27,20 +27,28 @@ export function PasswordGate({ enabled }: { enabled: boolean }) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!enabled || cleared) return;
+    if (!enabled) return;
+    if (cleared) {
+      onResolved?.();
+      return;
+    }
     let active = true;
     fetch('/api/auth/password', { cache: 'no-store' })
       .then(async (response) => {
-        if (!response.ok) return;
+        if (!response.ok) return onResolved?.();
         const data = await response.json();
         if (!active) return;
         if (data.mustChange) setRequired(true);
-        else cleared = true;
+        else {
+          cleared = true;
+          onResolved?.();
+        }
       })
-      .catch(() => undefined);
+      .catch(() => onResolved?.());
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
 
   if (!enabled || !required) return null;
@@ -63,6 +71,7 @@ export function PasswordGate({ enabled }: { enabled: boolean }) {
       if (!response.ok) throw new Error(data?.error || 'Não foi possível salvar a nova senha.');
       cleared = true;
       setRequired(false);
+      onResolved?.();
       setPassword('');
       setConfirm('');
     } catch (reason) {
