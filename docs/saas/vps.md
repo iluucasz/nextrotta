@@ -78,6 +78,14 @@ mostra o worker offline (o app pergunta ao `/health` dele, sem consultar o banco
 
 ## Estado da implantação
 
+> **15/12/2026 — worker sem o falso "mudou de tela" e com a senha recusada que persiste.** `nextrotta-worker:20261215-1`
+> (commit `77f8bf7`) no lugar do `20261126-1`, recriado com as mesmas opções (`--memory=3g --shm-size=512m`, `nextrotta-net`,
+> `--env-file /opt/nextrotta/worker.env`, rotação de log). Código enviado por `git archive HEAD lib worker`; o anterior ficou em
+> `/opt/nextrotta/app.bak-20261215` e o container anterior parado como `nextrotta-worker-prev` (volta atrás: `docker stop
+> nextrotta-worker && docker rename nextrotta-worker nextrotta-worker-new && docker rename nextrotta-worker-prev nextrotta-worker &&
+> docker update --restart=unless-stopped nextrotta-worker && docker start nextrotta-worker`). As 6 execuções de horas da Mgverissimo
+> de 13 e 14/12 marcadas pela regra antiga tiveram `layout_suspect` desligado (só esse campo e a frase "A página do laudo pode ter mudado").
+
 > **26/11/2026 — worker com as paradas parciais do Porto na escala.** `nextrotta-worker:20261126-1` no lugar do `20261121-1` (que continua na VPS para voltar atrás; o `20261118-1` saiu), recriado às 00h00 (Brasília) com o worker ocioso (último job às 02:14 UTC) e as mesmas opções de sempre (`--memory=3g --shm-size=512m`, `nextrotta-net`, `worker.env` sem mudança). Código anterior em `/opt/nextrotta/app.bak-20261126`; log do build em `build-20261126.log`. Código enviado com `git archive HEAD lib worker` (só o que está commitado) + `scp`. Conferido: a imagem tem `porto_breaks` em `run-schedule-job.js` e `schedule-write-service.js`, o container sobe, o servidor HTTP responde 401 sem segredo pelo proxy e o `porto-worker` da produção segue em 401. Voltar atrás: `docker stop nextrotta-worker && docker rm nextrotta-worker && docker run -d --name nextrotta-worker --restart unless-stopped --label com.nextrotta.owner=nextrotta --memory=3g --shm-size=512m --network nextrotta-net --log-opt max-size=20m --log-opt max-file=5 --env-file /opt/nextrotta/worker.env nextrotta-worker:20261121-1` (a coluna `schedule.porto_breaks` fica, sem uso). Pendente: conferir na primeira escala importada depois do deploy que `porto_breaks` foi gravado.
 
 > **21/11/2026 — Garimpo removido da VPS (pedido do dono, a VPS estava suja).** Eram o `garimpo-importer` (um job sem porta, sem volume e sem rota no Caddy, que já falhava em loop por erro de consulta ao banco dele) e o `garimpo-importer-old` (parado), as duas imagens `garimpo-importer:*` (349 MB cada) e `/opt/garimpo-importer` (3,7 MB: três cópias do código e o `garimpo-importer.env`). Nada além disso do Garimpo existia (nenhum volume, rede, cron, serviço ou rota). Feito com `docker stop/rm/rmi` direcionados e `rm -rf` só dessa pasta; os demais containers (`nextrotta-*`, `porto-*`, `essencialcentro-*`) seguiram de pé. O banco externo do Garimpo não foi tocado.
