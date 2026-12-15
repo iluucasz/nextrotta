@@ -110,6 +110,34 @@ test('findPortoLoginProblem: failing only while the newest evidence is a failure
   assert.ok(find({ runs: [{ started_at: '2026-11-05T20:00:00Z', status: 'error', error_message: 'Login no Porto falhou — verifique CPF e senha (url=u qraLookup(status=200, body="") modalVisible=false sessionCheck(status=200, body="x"))' }] }));
 });
 
+test('escalateCredentialsRejection: a rejection that lasts says the password changed', () => {
+  const now = Date.parse('2026-12-14T23:00:00Z');
+  const hiccup = M.credentials_rejected;
+  // Worked within 48 h: still possibly the portal, the neutral sentence stays.
+  assert.equal(e.escalateCredentialsRejection(hiccup, '2026-12-13T22:03:00Z', now), hiccup);
+  // A week without a working login (magalhaes serviços, 14/12/2026): the date of the last one that worked.
+  const stale = e.escalateCredentialsRejection(hiccup, '2026-12-08T22:03:14Z', now);
+  assert.notEqual(stale, hiccup);
+  assert.match(stale, /último acesso que funcionou foi em 08\/12/);
+  assert.match(stale, /“Alterar”/);
+  // Never worked: no date to give, the same advice.
+  assert.doesNotMatch(e.escalateCredentialsRejection(hiccup, null, now), /último acesso/);
+  assert.match(e.escalateCredentialsRejection(hiccup, null, now), /recusando o CPF e a senha/);
+  // Other reasons are left as they are.
+  assert.equal(e.escalateCredentialsRejection(M.password_expired, null, now), M.password_expired);
+  assert.equal(e.portoLoginNotice(stale).title, 'O Porto não aceita a senha cadastrada');
+});
+
+test('findPortoLoginProblem: a rejection older than 48 h without a working login is escalated', () => {
+  const rejected = e.buildLoginFailureMessage('credentials_rejected', 'url=x');
+  const none = { at: null, ok: null, message: null };
+  const run = { started_at: '2026-12-14T22:00:00Z', status: 'error', error_message: rejected };
+  const now = Date.parse('2026-12-14T23:00:00Z');
+  const find = (lastWorkedAt) => e.findPortoLoginProblem({ hasCredentials: true, lastTest: none, runs: [run], lastWorkedAt, now }).message;
+  assert.match(find('2026-12-08T22:03:14Z'), /último acesso que funcionou foi em 08\/12/);
+  assert.equal(find('2026-12-14T10:00:00Z'), M.credentials_rejected);
+});
+
 test('portoLoginNotice: its own title for an expired password', () => {
   assert.equal(e.portoLoginNotice(e.PORTO_LOGIN_MESSAGES.password_expired).title, 'A senha do Porto expirou');
   const generic = e.portoLoginNotice(e.PORTO_LOGIN_MESSAGES.credentials_rejected);

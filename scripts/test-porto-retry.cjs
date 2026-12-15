@@ -142,3 +142,18 @@ test('runWithRetries: an exception (database blip) is retried, and rethrown when
   await assert.rejects(runWithRetries({ run: broken.run, sleep: async () => {} }), /^Error: c$/);
   assert.equal(broken.calls.length, 3);
 });
+
+const layout = require('../lib/porto-layout.ts');
+
+test('laudoFailuresLookLikeLayoutChange: one person\'s day is data, a broken page breaks every laudo', () => {
+  const suspect = layout.laudoFailuresLookLikeLayoutChange;
+  // Mgverissimo, 14/12/2026: 4 unreadable laudos on 2 technician-days, 8 days read normally.
+  assert.equal(suspect({ unreadableDays: 2, readDays: 8 }), false);
+  // A few bad days among many good ones: still not the page.
+  assert.equal(suspect({ unreadableDays: 3, readDays: 20 }), false);
+  // Nothing read and several days failing: the laudo page changed.
+  assert.equal(suspect({ unreadableDays: 3, readDays: 0 }), true);
+  assert.equal(suspect({ unreadableDays: 10, readDays: 4 }), true);
+  assert.equal(layout.affectedCompaniesLabel(1), '1 empresa afetada');
+  assert.equal(layout.affectedCompaniesLabel(3), '3 empresas afetadas');
+});

@@ -411,8 +411,10 @@ refazer a busca do dia.
 - **Mudança de tela no Porto** (`lib/porto-layout.ts`): iframe que não aparece, busca que ignora o
   período, calendário no mês errado (`PortoLayoutError`) e timeout do Playwright depois do login
   marcam a execução com `porto_sync_log.layout_suspect`, assim como os avisos de lista vazia, busca
-  sem serviços, status não reconhecido, ≥3 serviços/laudos que não abriram e escala que não abriu
-  para ninguém. A mudança de tela é problema da plataforma (todas as organizações falham juntas): vai
+  sem serviços, status não reconhecido, ≥3 serviços que não abriram e escala que não abriu
+  para ninguém. Laudos ilegíveis contam por técnico-dia e só levantam a suspeita com ≥3 dias e pelo menos
+  tantos quanto os dias com laudo lido (`laudoFailuresLookLikeLayoutChange`): em 14/12/2026 os 3 laudos sem
+  data de assinatura de um só técnico num só dia (Mgverissimo) davam alarme falso todas as noites. A mudança de tela é problema da plataforma (todas as organizações falham juntas): vai
   um alerta só para o dono, e cada organização vê o aviso na Config. Porto dela até a próxima execução limpa.
 - **VPS fora do ar** (`lib/system-status.ts`, `/api/system-status`): a cada 2 min (cache de 60s) o app
   pergunta ao `/health` do worker (sem consultar o banco; sem resposta = fora) e se o servidor
@@ -539,7 +541,7 @@ expediente"), `scripts/test-porto-login.cjs` (~40s) e `scripts/test-porto-servic
 
 | Resposta do portal | Causa | O que a empresa lê |
 | --- | --- | --- |
-| consulta de QRA `{"status":"invalid"}` | CPF ou senha recusados | "O Porto não aceitou o CPF ou a senha…" |
+| consulta de QRA `{"status":"invalid"}` | CPF ou senha recusados (ou instabilidade, visto em 06/11/2026) | "O Porto recusou o login desta vez. Pode ser uma instabilidade…"; sem nenhum acesso que funcionou nas últimas 48 h (ou nunca), o sino e o WhatsApp da empresa passam a dizer "O Porto está recusando o CPF e a senha cadastrados (o último acesso que funcionou foi em DD/MM). A senha provavelmente foi trocada ou expirou…" (`escalateCredentialsRejection`, `lib/porto-login-evidence.ts`; desde 14/12/2026) |
 | a página abre a janela "ALTERAR SENHA" ("A sua senha expirou…"; a consulta de QRA volta vazia) — confirmado em 05/11/2026 | senha expirada | "A senha do Porto expirou. Entre no Portal do Prestador, escolha uma nova senha e depois atualize aqui…" |
 | consulta de QRA 200 com corpo vazio (visto após troca de senha) | sem confirmação (senha/CPF trocado ou portal instável) | "O Porto não confirmou o CPF e a senha…" |
 | QRA ok, sessão não abre | portal instável | "…reconheceu o CPF e a senha, mas não deixou o robô entrar. Costuma ser senha expirada…" (a consulta de QRA só confere CPF e senha e responde normal mesmo com a senha expirada; sem a janela na página, não dá para afirmar) |

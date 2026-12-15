@@ -51,7 +51,8 @@ export async function sendOwnerAlert(input: {
       await insertNotice({
         organizationId: input.organizationIds?.length === 1 ? input.organizationIds[0] : null,
         ...meta,
-        title: input.title,
+        // Titles are written to follow "NextRotta — plataforma:" in the WhatsApp; the inbox shows them alone.
+        title: input.title.charAt(0).toUpperCase() + input.title.slice(1),
         body: body,
         href: input.organizationIds?.length === 1 ? `/plataforma/organizacoes/${input.organizationIds[0]}` : '/plataforma/operacao',
         dedupeKey: `alert:${input.key}`,

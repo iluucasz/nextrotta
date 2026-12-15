@@ -196,6 +196,9 @@ export type PortoLoginProblemInput = {
   lastTest: { at: string | null; ok: boolean | null; message: string | null };
   /** The latest finished run of each job (hours, schedule). */
   runs: Array<{ started_at: string; status: string; error_message: string | null }>;
+  /** The newest run that logged in, of any age (success, partial or test run): dates a rejection that persists. */
+  lastWorkedAt?: string | null;
+  now?: number;
 };
 
 /**
@@ -223,13 +226,46 @@ export function findPortoLoginProblem(input: PortoLoginProblemInput): { message:
     }
   }
 
-  return failure && failure.at > success ? { message: failure.message } : null;
+  if (!failure || failure.at <= success) return null;
+  const worked = Math.max(success, time(input.lastWorkedAt ?? null));
+  return { message: escalateCredentialsRejection(failure.message, worked ? new Date(worked).toISOString() : null, input.now) };
+}
+
+/**
+ * How long "wrong CPF or password" may still be a portal hiccup: the worker stops trying a rejected login
+ * again after the same 48 hours without a working one (worker/job-retry.ts, LOGIN_PROOF_MAX_AGE_MS).
+ */
+const REJECTION_STALE_MS = 48 * 60 * 60 * 1000;
+
+const PERSISTENT_REJECTION_PREFIX = 'O Porto está recusando o CPF e a senha cadastrados';
+
+function brasiliaDayMonth(at: number): string {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(new Date(at));
+}
+
+/**
+ * The neutral "the portal refused the login this time" is right for a hiccup, not for a password that has not
+ * worked for days (seen live 14/12/2026: two companies rejected every night for a week, still reading "pode ser
+ * uma instabilidade"). Once no login has worked for 48 hours, or never did, the sentence says what to do.
+ * Any other message comes back unchanged.
+ */
+export function escalateCredentialsRejection(message: string, lastWorkedAt: string | null, now = Date.now()): string {
+  if (message !== PORTO_LOGIN_MESSAGES.credentials_rejected) return message;
+  const worked = lastWorkedAt ? Date.parse(lastWorkedAt) : NaN;
+  if (Number.isFinite(worked) && now - worked <= REJECTION_STALE_MS) return message;
+  const since = Number.isFinite(worked) ? ` (o último acesso que funcionou foi em ${brasiliaDayMonth(worked)})` : '';
+  return `${PERSISTENT_REJECTION_PREFIX}${since}. A senha provavelmente foi trocada ou expirou: entre no Portal do Prestador pelo navegador e, se conseguir entrar, atualize a senha aqui em “Alterar”.`;
 }
 
 /** The bell entry for a login that does not work (the same text whoever raises it, so it shows once). */
 export function portoLoginNotice(message: string): { title: string; body: string } {
   return {
-    title: message === PORTO_LOGIN_MESSAGES.password_expired ? 'A senha do Porto expirou' : 'O robô do Porto não consegue entrar',
+    title:
+      message === PORTO_LOGIN_MESSAGES.password_expired
+        ? 'A senha do Porto expirou'
+        : message.startsWith(PERSISTENT_REJECTION_PREFIX)
+          ? 'O Porto não aceita a senha cadastrada'
+          : 'O robô do Porto não consegue entrar',
     body: `${message} Enquanto isso, as horas e a escala do Porto não são importadas.`,
   };
 }

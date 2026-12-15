@@ -10,6 +10,7 @@ import { getOrganizationSettings } from './organization-settings-store';
 import { competenceForDate, cycleDay, shiftMonth } from './pay-calendar';
 import { getOrganizationSystemStatus } from './system-status';
 import { findPortoLoginProblem, portoLoginNotice } from './porto-login-errors';
+import { portoLastWorkedAt } from './porto-login-evidence';
 import { checkParts } from './parts/notices';
 import { checkFleet } from './vehicles/notices';
 
@@ -80,6 +81,7 @@ export async function checkPortoLogin(organizationId: string) {
       message: (config?.last_login_test_message as string | null) ?? null,
     },
     runs: runs.map((run) => ({ started_at: new Date(run.started_at as string).toISOString(), status: String(run.status), error_message: (run.error_message as string | null) ?? null })),
+    lastWorkedAt: await portoLastWorkedAt(organizationId),
   });
 
   if (!problem) {

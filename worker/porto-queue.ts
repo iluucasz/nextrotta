@@ -3,7 +3,7 @@ import { sql } from '../lib/db';
 import { notifyPortoSuccess, sendPortoAlert } from '../lib/porto-alerts';
 import { runHoursJob } from '../lib/porto-jobs/run-hours-job';
 import { runScheduleJob } from '../lib/porto-jobs/run-schedule-job';
-import { PORTO_LAYOUT_ALERT_TITLE } from '../lib/porto-layout';
+import { affectedCompaniesLabel, PORTO_LAYOUT_ALERT_TITLE } from '../lib/porto-layout';
 import { sendOwnerAlert } from '../lib/platform/alerts';
 import { brasiliaNow, timeToMinutes } from '../lib/whatsapp/dates';
 import { cachedOrganizationSettings, cachedPlatformSettings, cachedPortoOrganizations } from './cached-reads';
@@ -218,10 +218,10 @@ async function afterQueueChange(hooks: Hooks) {
     const result = await sendOwnerAlert({
       key: `porto-layout:${day}`,
       kind: 'porto_layout',
-      title: `${PORTO_LAYOUT_ALERT_TITLE} (${ids.length} organização(ões) afetada(s))`,
+      title: `${PORTO_LAYOUT_ALERT_TITLE} (${affectedCompaniesLabel(ids.length)})`,
       lines: [
         ...ids.map((id) => names.get(id) ?? id),
-        'Cada organização vê o aviso na Config. Porto até a próxima execução sem problemas.',
+        'Cada empresa vê o aviso na Config. Porto até a próxima execução sem problemas.',
       ],
       organizationIds: ids,
     });

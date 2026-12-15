@@ -1,6 +1,7 @@
 // Relative imports only: runs in the VPS worker (worker/tsconfig.json).
 import { notifyOrganization, resolveNotifications } from './notifications';
-import { describePortoError, isPortoLoginRejection, portoLoginNotice } from './porto-login-errors';
+import { describePortoError, escalateCredentialsRejection, isPortoLoginRejection, portoLoginNotice } from './porto-login-errors';
+import { portoLastWorkedAt } from './porto-login-evidence';
 import { getOrganizationSettings } from './organization-settings-store';
 import { sendEvolutionText } from './whatsapp/evolution';
 import { connectionFromConfig, getWhatsAppConfig } from './whatsapp/store';
@@ -33,16 +34,22 @@ export async function notifyPortoSuccess(organizationId: string, jobLabel: strin
  * (lib/platform/alerts.ts). Never throws: a failed alert only gets logged.
  */
 export async function sendPortoAlert(organizationId: string, title: string, lines: string[]): Promise<{ sent: boolean; reason?: string }> {
-  // What the company reads is the sentence, never the technical trace of the run.
+  // What the company reads is the sentence, never the technical trace of the run. A rejected password that has
+  // not worked for days says so (escalateCredentialsRejection), not "pode ser uma instabilidade".
   const rawLines = lines;
-  lines = rawLines.map((line) => describePortoError(line).message);
+  const login = rawLines.find((line) => isPortoLoginRejection(line));
+  const lastWorkedAt = login ? await portoLastWorkedAt(organizationId).catch(() => undefined) : undefined;
+  const readable = (line: string) => {
+    const message = describePortoError(line).message;
+    return lastWorkedAt === undefined ? message : escalateCredentialsRejection(message, lastWorkedAt);
+  };
+  lines = rawLines.map(readable);
   const today = new Date().toISOString().slice(0, 10);
 
   // The bell does not depend on the WhatsApp being set up: once a day per problem. A rejected login is one entry
   // (the same key the bell check uses, notification-checks.ts), whichever of the two raises it first.
-  const login = rawLines.find((line) => isPortoLoginRejection(line));
   if (login) {
-    const notice = portoLoginNotice(describePortoError(login).message);
+    const notice = portoLoginNotice(readable(login));
     await notifyOrganization(organizationId, { kind: 'porto', severity: 'critical', ...notice, href: '/admin/config-porto', dedupeKey: `porto:login:${today}` });
   } else {
     await notifyOrganization(organizationId, {

@@ -6,7 +6,7 @@ import { listSocorristas } from '../porto-integration/socorristas';
 import { getServicoEndTime, searchServicosByDateRange, type PortoServiceEndTime, type PortoServiceRow } from '../porto-integration/servicos';
 import { resolveTechnicianByQra } from '../porto-integration/technician-match';
 import { formatBrasiliaDateTime, laudoGraceWindow } from '../porto-laudo';
-import { isPortoLayoutError } from '../porto-layout';
+import { isPortoLayoutError, laudoFailuresLookLikeLayoutChange } from '../porto-layout';
 import { finishSyncLog, getPortoConfig, recordHoursImportResult, startSyncLog } from '../porto-sync-log';
 import { sql } from '../db';
 import { PORTO_LAUDO_PENDING_MARKER, buildPortoWarningNote, netOfDailyBreak } from '../organization-settings';
@@ -739,8 +739,14 @@ export async function runHoursJob(options: HoursJobOptions): Promise<HoursJobRes
       }
       const unreadableLaudos = summary.laudo_unreadable_used_concluido ?? 0;
       if (unreadableLaudos >= 3) {
-        warnings.push(`${unreadableLaudos} laudo(s) não puderam ser lidos — o fim do dia usou o Concluído (sem advertência). A página do laudo pode ter mudado.`);
-        layoutSuspect = true;
+        const technicianDays = (action: string, laudo?: string) =>
+          new Set(details.filter((d) => d.action === action && (!laudo || d.laudo === laudo)).map((d) => `${d.technician_id}:${d.date}`)).size;
+        const pageChanged = laudoFailuresLookLikeLayoutChange({
+          unreadableDays: technicianDays('laudo_unreadable_used_concluido'),
+          readDays: technicianDays(dryRun ? 'would_import' : 'imported', 'available'),
+        });
+        warnings.push(`${unreadableLaudos} laudo(s) não puderam ser lidos — o fim do dia usou o Concluído (sem advertência).${pageChanged ? ' A página do laudo pode ter mudado.' : ''}`);
+        if (pageChanged) layoutSuspect = true;
       }
       const invalidDays = summary.invalid_hours ?? 0;
       if (invalidDays) warnings.push(`${invalidDays} dia(s) com horas fora do plausível (0 ou acima de ${settings.portoMaxShiftHours}h) ficaram sem apontamento — confira à mão.`);
