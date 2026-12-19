@@ -11,7 +11,7 @@ require.extensions['.ts'] = (mod, filename) => mod._compile(
   }).outputText,
   filename,
 );
-const { getScheduleDisplayLabel, isPortoJustifiedDay, getPortoReason } = require('../lib/schedule-display.ts');
+const { getScheduleDisplayLabel, getScheduleObservation, isPortoJustifiedDay, getPortoReason } = require('../lib/schedule-display.ts');
 
 const day = (status, notes) => ({ id: '1', technician_id: 't', date: '2026-12-11', start_time: '00:00', end_time: '00:00', status, notes });
 
@@ -20,7 +20,7 @@ test('a Porto unavailability is justified, unless the Porto says FOLGA', () => {
     const entry = day('cancelled', `Importado do Porto: ${reason}`);
     assert.equal(isPortoJustifiedDay(entry), true);
     assert.equal(getScheduleDisplayLabel(entry), 'Justificado');
-    assert.equal(getPortoReason(entry), reason);
+    assert.equal(getPortoReason(entry), reason.toUpperCase());
   }
 });
 
@@ -46,4 +46,11 @@ test('a manual apontamento wins over the Porto import', () => {
 test('a manual "justificado" and a Porto unavailability share one label', () => {
   assert.equal(getScheduleDisplayLabel(day('scheduled', 'Apontamento manual: justificado; previsto=08:00-17:00; obs=ATESTADO')), 'Justificado');
   assert.equal(getScheduleDisplayLabel(day('cancelled', 'Importado do Porto: ATESTADO')), 'Justificado');
+});
+
+test('Porto reasons are shown in upper case, old lower-case records included', () => {
+  const entry = day('cancelled', 'Importado do Porto: indisponibilidade');
+  assert.equal(getPortoReason(entry), 'INDISPONIBILIDADE');
+  assert.equal(getScheduleObservation(entry), 'Importado do Porto: INDISPONIBILIDADE');
+  assert.equal(getScheduleObservation(day('cancelled', 'Dia combinado')), 'Dia combinado');
 });

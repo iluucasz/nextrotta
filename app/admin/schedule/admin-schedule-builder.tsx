@@ -3498,8 +3498,8 @@ function AdminScheduleBuilderContent({ organizationSettings }: { organizationSet
       const manual = parseManualAttendanceNote(entry.notes).attendance_status;
       if (manual === 'missed') return { date, kind: 'missed', title: 'Falta', caption: getScheduleDisplayLabel(entry) };
       if (manual === 'day_off' || manual === 'justified') return { date, kind: 'off', title: manual === 'justified' ? 'Justificado' : 'Folga', caption: getScheduleDisplayLabel(entry) };
-      if (!manual && isPortoJustifiedDay(entry)) return { date, kind: 'off', title: 'Justificado', caption: getPortoReason(entry) || 'Indisponível no Porto' };
-      if (!manual && entry.status === 'cancelled') return { date, kind: 'off', title: 'Folga', caption: 'Dia livre' };
+      if (!manual && isPortoJustifiedDay(entry)) return { date, kind: 'off', title: 'Justificado', caption: getPortoReason(entry) || 'INDISPONÍVEL NO PORTO' };
+      if (!manual && entry.status === 'cancelled') return { date, kind: 'off', title: 'Folga', caption: getPortoReason(entry) || 'DIA LIVRE' };
 
       const done = manual === 'worked' || manual === 'cancelled_service' || entry.status === 'completed';
       return { date, kind: done ? 'done' : 'work', title: formatTimeRange(entry.start_time, entry.end_time), caption: getScheduleDisplayLabel(entry) };

@@ -57,8 +57,8 @@ test('describes the day in one line, with several breaks', () => {
 test('the records observation appends the breaks and leaves a row without them untouched', () => {
   const base = { id: '1', technician_id: 't', date: '2026-11-20', start_time: '08:00', end_time: '18:00', status: 'scheduled', created_at: '' };
   const withBreaks = { ...base, notes: 'Importado do Porto: escala normal', porto_breaks: [{ start: '12:30', end: '13:30', reason: 'ALMOCO' }] };
-  assert.equal(getScheduleObservation(withBreaks), 'Importado do Porto: escala normal · ALMOCO 12:30–13:30');
-  assert.equal(getScheduleObservation({ ...base, notes: 'Importado do Porto: escala normal', porto_breaks: null }), 'Importado do Porto: escala normal');
+  assert.equal(getScheduleObservation(withBreaks), 'Importado do Porto: ESCALA NORMAL · ALMOCO 12:30–13:30');
+  assert.equal(getScheduleObservation({ ...base, notes: 'Importado do Porto: escala normal', porto_breaks: null }), 'Importado do Porto: ESCALA NORMAL');
   assert.equal(getScheduleObservation({ ...base, notes: undefined }), '-');
   assert.equal(getScheduleBreaksLabel(undefined), '');
 });

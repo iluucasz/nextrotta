@@ -95,10 +95,11 @@ export function isPortoJustifiedDay(entry: Pick<Schedule, 'status' | 'notes'> | 
   return !/\bfolga\b/.test(normalizeText(notes.slice(PORTO_NOTE_PREFIX.length)));
 }
 
-/** "Importado do Porto: TREINAMENTO" → "TREINAMENTO": the reason the Porto gave, for short captions. */
+/** "Importado do Porto: indisponibilidade" → "INDISPONIBILIDADE": the reason the Porto gave, in upper case. */
 export function getPortoReason(entry: Pick<Schedule, 'notes'> | undefined) {
   const notes = String(entry?.notes ?? '');
-  return notes.startsWith(PORTO_NOTE_PREFIX) ? notes.slice(PORTO_NOTE_PREFIX.length).trim() : '';
+  // Upper case like the Porto's own reasons (TREINAMENTO, FOLGA): the import's fallbacks were written in lower case.
+  return notes.startsWith(PORTO_NOTE_PREFIX) ? notes.slice(PORTO_NOTE_PREFIX.length).trim().toLocaleUpperCase('pt-BR') : '';
 }
 
 export function getScheduleDisplayLabel(entry: Schedule | undefined) {
@@ -157,8 +158,9 @@ export function getScheduleObservation(entry: Schedule) {
   const manual = parseManualAttendanceNote(entry.notes);
   if (manual.attendance_status) return manual.observation || '-';
 
+  const notes = getPortoReason(entry) ? `${PORTO_NOTE_PREFIX} ${getPortoReason(entry)}` : entry.notes;
   const breaks = getScheduleBreaksLabel(entry);
-  if (!breaks) return entry.notes || '-';
+  if (!breaks) return notes || '-';
 
-  return entry.notes ? `${entry.notes} · ${breaks}` : breaks;
+  return notes ? `${notes} · ${breaks}` : breaks;
 }
