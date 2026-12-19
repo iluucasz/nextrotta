@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, context: Context) {
   });
 }
 
-/** Company data: name, legalName, document, email, phone, city, state. The subdomain never changes. */
+/** Company data: name, legalName, document, email, phone, city, state. The link (subdomain) changes in ./slug. */
 export async function PATCH(request: NextRequest, context: Context) {
   return withPlatformOwner(request, async (owner) => {
     const { id } = await context.params;

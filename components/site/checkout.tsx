@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { splitSetupFee } from '@/lib/plans';
+import { looksLikeStreetAddress, STREET_ADDRESS_MESSAGE } from '@/lib/organization-link';
 import { ArrowLeft, ArrowRight, CalendarClock, Check, CheckCircle2, CreditCard, Gift, Loader2, ShieldCheck, Wrench, XCircle } from 'lucide-react';
 
 /**
@@ -162,6 +163,8 @@ export function MarketingCheckout() {
   });
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugState, setSlugState] = useState<SlugState>({ status: 'idle' });
+  // A link that looks like a street (the browser's address autofill, or a misread label) is questioned once.
+  const [addressWarned, setAddressWarned] = useState('');
   const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
@@ -250,8 +253,12 @@ export function MarketingCheckout() {
       const documentDigits = onlyDigits(values.document);
       if (documentDigits.length !== 11 && documentDigits.length !== 14) return setError('Informe o CNPJ (ou CPF) completo.');
       if (onlyDigits(values.phone).length < 10) return setError('Informe o WhatsApp com DDD.');
-      if (slugState.status === 'taken') return setError(slugState.reason || 'Este endereço já está em uso. Escolha outro.');
-      if (slugState.status === 'checking') return setError('Aguarde a verificação do endereço.');
+      if (slugState.status === 'taken') return setError(slugState.reason || 'Este link já está em uso. Escolha outro.');
+      if (slugState.status === 'checking') return setError('Aguarde a verificação do link.');
+      if (looksLikeStreetAddress(values.slug) && addressWarned !== values.slug) {
+        setAddressWarned(values.slug);
+        return setError(`${STREET_ADDRESS_MESSAGE} Se for mesmo o nome da empresa, clique em Continuar de novo.`);
+      }
     }
     setStep((current) => Math.min(current + 1, STEPS.length - 1));
   }
@@ -510,23 +517,27 @@ export function MarketingCheckout() {
                   <Field label="Razão social" hint="Para a nota e a cobrança. Se vazio, usamos o nome da empresa." wide>
                     <input value={values.legalName} onChange={(event) => set('legalName', event.target.value)} />
                   </Field>
-                  <Field label="E-mail da empresa *" hint="Recebe as cobranças.">
-                    <input required type="email" value={values.companyEmail} onChange={(event) => set('companyEmail', event.target.value)} autoComplete="email" />
-                  </Field>
-                  <Field label="WhatsApp *" hint="Para combinarmos a implantação.">
-                    <input required inputMode="tel" value={values.phone} onChange={(event) => set('phone', formatPhone(event.target.value))} autoComplete="tel" />
-                  </Field>
-                  <Field label="Cidade">
-                    <input value={values.city} onChange={(event) => set('city', event.target.value)} autoComplete="address-level2" />
-                  </Field>
-                  <Field label="UF">
-                    <input value={values.state} maxLength={2} onChange={(event) => set('state', event.target.value.toUpperCase())} autoComplete="address-level1" />
-                  </Field>
                   <Field
                     wide
-                    label="Endereço do seu sistema *"
+                    label="Link de acesso ao sistema *"
                     hint={
-                      slugState.status === 'checking' ? (
+                      looksLikeStreetAddress(values.slug) && slugState.status !== 'taken' ? (
+                        <span style={{ color: '#b54708' }}>
+                          {STREET_ADDRESS_MESSAGE}{' '}
+                          {values.company && slugify(values.company) !== values.slug ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSlugTouched(false);
+                                set('slug', slugify(values.company));
+                              }}
+                              style={{ border: 0, background: 'none', padding: 0, color: GREEN, fontWeight: 600, textDecoration: 'underline', cursor: 'pointer' }}
+                            >
+                              Usar {slugify(values.company)}
+                            </button>
+                          ) : null}
+                        </span>
+                      ) : slugState.status === 'checking' ? (
                         <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                           <Loader2 size={13} className="animate-spin" /> Verificando…
                         </span>
@@ -539,13 +550,17 @@ export function MarketingCheckout() {
                           <XCircle size={13} /> {slugState.reason || 'Indisponível'}
                         </span>
                       ) : (
-                        'Letras minúsculas, números e hífen.'
+                        'É o link que sua equipe abre para entrar. Letras minúsculas, números e hífen.'
                       )
                     }
                   >
                     <span style={{ display: 'flex', alignItems: 'center', border: '1px solid #dce5de', borderRadius: 6, background: '#fcfdf9', overflow: 'hidden' }}>
                       <input
                         required
+                        name="system-link"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
                         value={values.slug}
                         onChange={(event) => {
                           setSlugTouched(true);
@@ -555,6 +570,18 @@ export function MarketingCheckout() {
                       />
                       <span style={{ padding: '0 12px 0 2px', color: MUTED, fontSize: 14, whiteSpace: 'nowrap', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }} title={`${values.slug}.${rootDomain}`}>.{rootDomain}</span>
                     </span>
+                  </Field>
+                  <Field label="E-mail da empresa *" hint="Recebe as cobranças.">
+                    <input required type="email" value={values.companyEmail} onChange={(event) => set('companyEmail', event.target.value)} autoComplete="email" />
+                  </Field>
+                  <Field label="WhatsApp *" hint="Para combinarmos a implantação.">
+                    <input required inputMode="tel" value={values.phone} onChange={(event) => set('phone', formatPhone(event.target.value))} autoComplete="tel" />
+                  </Field>
+                  <Field label="Cidade">
+                    <input value={values.city} onChange={(event) => set('city', event.target.value)} autoComplete="address-level2" />
+                  </Field>
+                  <Field label="UF">
+                    <input value={values.state} maxLength={2} onChange={(event) => set('state', event.target.value.toUpperCase())} autoComplete="address-level1" />
                   </Field>
                 </div>
               </>

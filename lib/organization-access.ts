@@ -61,3 +61,16 @@ async function load(where: 'slug' | 'id', value: string): Promise<OrganizationAc
 
 export const getAccessBySlug = (slug: string) => load('slug', slug);
 export const getAccessById = (organizationId: string) => load('id', organizationId);
+
+/**
+ * The organization's current link when `slug` is one it used before (organization_slug_history), so
+ * an old address redirects instead of failing. Null for a current link or an unknown one.
+ */
+export async function getMovedSlug(slug: string): Promise<string | null> {
+  const rows = await sql`
+    SELECT o.slug FROM organization_slug_history h
+    JOIN organizations o ON o.id = h.organization_id AND o.deleted_at IS NULL
+    WHERE h.slug = ${slug} AND o.slug <> ${slug}
+  `;
+  return rows[0] ? String(rows[0].slug) : null;
+}

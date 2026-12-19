@@ -1,7 +1,7 @@
 import { isPlatformRole, mayOpenPanelPath, SUPPORT_HOME } from '@/lib/platform-access';
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
-import { getAccessBySlug, type OrganizationAccess } from '@/lib/organization-access';
+import { getAccessBySlug, getMovedSlug, type OrganizationAccess } from '@/lib/organization-access';
 import { isValidOrganizationSlug, organizationUrl, resolveHost, rootUrl, sameHostUrl } from '@/lib/tenant-host';
 
 // No fallback: a shared default secret would let tokens from one deployment validate in another.
@@ -101,6 +101,25 @@ async function organizationAccess(slug: string) {
   return access;
 }
 
+// A link the organization left behind (the owner changed it) redirects to the current one. Asked on
+// every organization request, so both answers are cached briefly per slug.
+const MOVED_CACHE_MS = 60_000;
+const movedCache = new Map<string, { at: number; to: string | null }>();
+
+async function movedSlug(slug: string) {
+  const cached = movedCache.get(slug);
+  if (cached && Date.now() - cached.at < MOVED_CACHE_MS) return cached.to;
+  let to: string | null = null;
+  try {
+    to = await getMovedSlug(slug);
+  } catch {
+    // A database hiccup must not take the organization down: answer as a current link.
+    return null;
+  }
+  movedCache.set(slug, { at: Date.now(), to });
+  return to;
+}
+
 type MiddlewareAuth = {
   userId: string;
   email: string;
@@ -159,6 +178,15 @@ export async function middleware(request: NextRequest) {
 
   if (host.kind === 'root' && isMarketingPath(path)) {
     return NextResponse.rewrite(new URL(path === '/' ? SITE_DIRECTORY : `${SITE_DIRECTORY}${path}`, request.url));
+  }
+
+  // Temporary (307), not permanent: the owner may give the old link back, and a cached permanent
+  // redirect would then loop between the two addresses.
+  if (host.kind === 'organization') {
+    const movedTo = await movedSlug(host.slug);
+    if (movedTo) {
+      return NextResponse.redirect(organizationUrl(movedTo, `${path}${request.nextUrl.search}`, request), 307);
+    }
   }
 
   // Login is centralized on the root domain; the e-mail decides which subdomain comes next.

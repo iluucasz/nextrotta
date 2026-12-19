@@ -236,7 +236,11 @@ function serializeOrganization(row: Record<string, unknown>) {
 // Creation and provisioning
 // ---------------------------------------------------------------------------------------------
 
-export async function checkSlugAvailability(rawSlug: string) {
+/**
+ * Whether a link can be given to an organization. A link some organization used before stays its
+ * own (it still redirects there), so only that same organization (`organizationId`) may take it back.
+ */
+export async function checkSlugAvailability(rawSlug: string, organizationId: string | null = null) {
   const slug = rawSlug.trim().toLowerCase();
   if (!isValidOrganizationSlug(slug)) {
     return { slug, available: false, reason: 'Use letras minúsculas, números e hífen (sem nomes reservados).' };
@@ -247,10 +251,56 @@ export async function checkSlugAvailability(rawSlug: string) {
     return { slug, available: false, reason: 'Este subdomínio está reservado nas configurações da plataforma.' };
   }
 
-  const taken = await sql`SELECT 1 FROM organizations WHERE slug = ${slug}`;
+  const taken = await sql`
+    SELECT 1 FROM organizations WHERE slug = ${slug}
+    UNION ALL
+    SELECT 1 FROM organization_slug_history
+    WHERE slug = ${slug} AND (${organizationId}::uuid IS NULL OR organization_id <> ${organizationId}::uuid)
+  `;
   return taken.length
     ? { slug, available: false, reason: 'Este subdomínio já está em uso.' }
     : { slug, available: true, reason: null };
+}
+
+/**
+ * Changes the organization's system link. The old one is kept in organization_slug_history: it keeps
+ * redirecting to the new one and is never given to another organization. People signed in on the old
+ * address sign in again once (a session belongs to one address); the WhatsApp instance keeps its name.
+ */
+export async function changeOrganizationSlug(organizationId: string, input: Record<string, unknown>, actor: Actor) {
+  const before = await requireOrganization(organizationId);
+  const oldSlug = String(before.slug);
+  const slug = text(input.slug).toLowerCase();
+  const reason = text(input.reason);
+  if (!reason) throw new PlatformError('Informe o motivo da troca.');
+  if (slug === oldSlug) throw new PlatformError('Esse já é o link da empresa.');
+
+  const availability = await checkSlugAvailability(slug, organizationId);
+  if (!availability.available) throw new PlatformError(availability.reason ?? 'Link indisponível.', 409);
+
+  // The current link goes to the history in the same transaction, so there is never a moment when
+  // neither the old nor the new address points to the organization.
+  await sql.transaction([
+    sql`
+      INSERT INTO organization_slug_history (slug, organization_id, replaced_by)
+      VALUES (${oldSlug}, ${organizationId}, ${actor.id})
+      ON CONFLICT (slug) DO UPDATE SET replaced_at = NOW(), replaced_by = EXCLUDED.replaced_by
+      WHERE organization_slug_history.organization_id = EXCLUDED.organization_id
+    `,
+    sql`UPDATE organizations SET slug = ${slug}, updated_at = NOW() WHERE id = ${organizationId}`,
+  ]);
+
+  await recordAudit({
+    organizationId,
+    actorId: actor.id,
+    actorRole: 'platform_owner',
+    action: 'organization.slug_changed',
+    targetType: 'organization',
+    targetId: organizationId,
+    details: { before: oldSlug, after: slug, reason },
+  });
+
+  return serializeOrganization(await requireOrganization(organizationId));
 }
 
 async function isEmailTaken(email: string) {

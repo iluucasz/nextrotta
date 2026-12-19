@@ -197,7 +197,7 @@ export function SupportOrganizationDetail({ id }: { id: string }) {
           <div className="nr-pad">
             {[
               ['Razão social', org.legalName],
-              ['Endereço', host(org.slug)],
+              ['Link do sistema', host(org.slug)],
               ['E-mail', org.email],
               ['Telefone', org.phone],
               ['Cidade', [org.city, org.state].filter(Boolean).join(' / ')],

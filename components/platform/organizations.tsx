@@ -585,7 +585,7 @@ export function OrganizationWizard() {
           )}
           {step === 1 && (
             <>
-              <Fields fields={[{ key: 'slug', label: 'Subdomínio', required: true, hint: 'Letras minúsculas, números e hífen. Não muda depois.' }]} values={values} setValues={setValues} />
+              <Fields fields={[{ key: 'slug', label: 'Subdomínio', required: true, hint: 'Letras minúsculas, números e hífen. Dá para trocar depois em Dados da empresa.' }]} values={values} setValues={setValues} />
               <div className="nr-note">
                 {host(text(values.slug) || 'sua-empresa')}
                 <small role="status">
@@ -958,6 +958,27 @@ export function OrganizationDetail({ id }: { id: string; access?: boolean }) {
         ),
     });
 
+  const changeLink = () =>
+    setEditor({
+      title: 'Trocar link do sistema',
+      description: `Hoje: ${host(organization.slug)}. O link antigo continua funcionando e leva para o novo; quem estiver logado entra de novo uma vez.`,
+      fields: [{ key: 'slug', label: 'Novo link', required: true, hint: `Letras minúsculas, números e hífen. Fica: <link>${host('')}` }],
+      initial: { slug: organization.slug },
+      reason: true,
+      submit: 'Trocar link',
+      validate: (values) => {
+        const slug = text(values.slug).toLowerCase();
+        if (slug === organization.slug) return 'Esse já é o link da empresa.';
+        if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) return 'Use letras minúsculas, números e hífen.';
+        return '';
+      },
+      save: (values, reason) =>
+        act(
+          () => api(`/organizations/${id}/slug`, { method: 'PUT', body: { slug: text(values.slug).toLowerCase(), reason } }),
+          'Link trocado. O antigo leva para o novo.',
+        ),
+    });
+
   const tabs = ['Resumo', 'Assinatura', 'Limites e recursos', 'Custos', 'Créditos de IA', 'Usuários', 'Configurações', 'Integrações', 'Dados', 'Termos', 'Auditoria', 'Reports', 'Anotações'];
   const storageMb = Math.round((Number(usage.storageBytes) / (1024 * 1024)) * 10) / 10;
 
@@ -1049,7 +1070,15 @@ export function OrganizationDetail({ id }: { id: string; access?: boolean }) {
             <Metric label="Usuários ativos" value={usage.activeUsers} />
             <Metric label="Armazenamento" value={`${storageMb} MB`} detail={plan?.limits.storageMb ? `Limite: ${plan.limits.storageMb} MB` : undefined} />
           </div>
-          <Panel title="Dados da empresa" action={<button className="nr-btn" onClick={editCompany}>Editar empresa</button>}>
+          <Panel
+            title="Dados da empresa"
+            action={
+              <div className="nr-actions">
+                <button className="nr-btn" onClick={changeLink}>Trocar link</button>
+                <button className="nr-btn" onClick={editCompany}>Editar empresa</button>
+              </div>
+            }
+          >
             <div className="nr-pad nr-info-grid">
               {[
                 ['Razão social', organization.legalName ?? '—'],
@@ -1057,7 +1086,7 @@ export function OrganizationDetail({ id }: { id: string; access?: boolean }) {
                 ['E-mail', organization.email ?? '—'],
                 ['WhatsApp', organization.phone ?? '—'],
                 ['Cidade / UF', [organization.city, organization.state].filter(Boolean).join(' / ') || '—'],
-                ['Endereço', host(organization.slug)],
+                ['Link do sistema', host(organization.slug)],
                 ['Criada em', date(organization.createdAt)],
                 ['Ativada em', date(organization.activatedAt)],
               ].map(([label, value]) => (
