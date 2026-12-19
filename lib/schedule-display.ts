@@ -80,10 +80,29 @@ export function getStatusTone(status: Schedule['status']): ScheduleTone {
   return 'info';
 }
 
+/** Same text as PORTO_SCHEDULE_NOTE_PREFIX (lib/schedule-write-service.ts, which needs the database). */
+const PORTO_NOTE_PREFIX = 'Importado do Porto:';
+
+/**
+ * A day the Porto import marked unavailable (training, leave, a day off agreed there...): the absence
+ * was registered in the Porto, so it reads "Justificado", never "Folga", which looks like the
+ * technician just took the day off.
+ */
+export function isPortoJustifiedDay(entry: Pick<Schedule, 'status' | 'notes'> | undefined) {
+  return entry?.status === 'cancelled' && String(entry.notes ?? '').startsWith(PORTO_NOTE_PREFIX);
+}
+
+/** "Importado do Porto: TREINAMENTO" → "TREINAMENTO": the reason the Porto gave, for short captions. */
+export function getPortoReason(entry: Pick<Schedule, 'notes'> | undefined) {
+  const notes = String(entry?.notes ?? '');
+  return notes.startsWith(PORTO_NOTE_PREFIX) ? notes.slice(PORTO_NOTE_PREFIX.length).trim() : '';
+}
+
 export function getScheduleDisplayLabel(entry: Schedule | undefined) {
   const manualStatus = parseManualAttendanceNote(entry?.notes).attendance_status;
   if (manualStatus) return getAttendanceStatusLabel(manualStatus);
   if (!entry) return 'Sem escala';
+  if (isPortoJustifiedDay(entry)) return 'Justificado';
 
   return getStatusLabel(entry.status);
 }

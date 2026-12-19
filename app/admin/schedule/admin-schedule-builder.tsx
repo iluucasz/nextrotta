@@ -32,6 +32,8 @@ import {
   getScheduleBreaksLabel,
   getScheduleDisplayLabel,
   getScheduleDisplayTone,
+  isPortoJustifiedDay,
+  getPortoReason,
   getScheduleObservation,
   getSchedulePlannedTimes as plannedTimesOf,
   getScheduleTimeLabel as timeLabelOf,
@@ -1284,7 +1286,7 @@ function signedHoursLabel(value: number) {
 function detailStatusTone(label: string) {
   if (label === 'Trabalhou' || label === 'Concluído') return 'success' as const;
   if (label === 'Faltou') return 'danger' as const;
-  if (label === 'Folga' || label === 'Folgou' || label === 'Justificou' || label === 'Serviço cancelado') return 'warning' as const;
+  if (label === 'Folga' || label === 'Folgou' || label === 'Justificou' || label === 'Justificado' || label === 'Serviço cancelado') return 'warning' as const;
   if (label === 'Escalado') return 'info' as const;
   return 'neutral' as const;
 }
@@ -3496,6 +3498,7 @@ function AdminScheduleBuilderContent({ organizationSettings }: { organizationSet
       const manual = parseManualAttendanceNote(entry.notes).attendance_status;
       if (manual === 'missed') return { date, kind: 'missed', title: 'Falta', caption: getScheduleDisplayLabel(entry) };
       if (manual === 'day_off' || manual === 'justified') return { date, kind: 'off', title: manual === 'justified' ? 'Justificado' : 'Folga', caption: getScheduleDisplayLabel(entry) };
+      if (!manual && isPortoJustifiedDay(entry)) return { date, kind: 'off', title: 'Justificado', caption: getPortoReason(entry) || 'Indisponível no Porto' };
       if (!manual && entry.status === 'cancelled') return { date, kind: 'off', title: 'Folga', caption: 'Dia livre' };
 
       const done = manual === 'worked' || manual === 'cancelled_service' || entry.status === 'completed';
@@ -4391,7 +4394,7 @@ function AdminScheduleBuilderContent({ organizationSettings }: { organizationSet
                         <td className="whitespace-nowrap py-3 pr-4 tabular-nums">
                           {row.actual_start_time && row.actual_end_time ? `${formatTime(row.actual_start_time)} às ${formatTime(row.actual_end_time)}` : '-'}
                         </td>
-                        <td className="max-w-64 truncate py-3 pr-4 text-muted-foreground" title={row.observation}>{row.observation}</td>
+                        <td className="min-w-56 max-w-md whitespace-normal break-words py-3 pr-4 text-muted-foreground">{row.observation}</td>
                         <td className={`py-3 text-right font-semibold tabular-nums ${oneDecimal(row.balance) < 0 ? 'text-rose-600' : oneDecimal(row.balance) > 0 ? 'text-emerald-600' : 'text-muted-foreground'}`}>
                           {signedHoursLabel(row.balance)}
                         </td>

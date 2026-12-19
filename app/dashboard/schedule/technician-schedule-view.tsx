@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/page-header';
 import { StatusBadge } from '@/components/status-badge';
 import { brasiliaDateKey, formatDate, formatTime, formatTimeRange } from '@/lib/formatters';
 import { enumerateDateKeys, normalizeDateKey } from '@/lib/schedule-planner';
+import { isPortoJustifiedDay } from '@/lib/schedule-display';
 import type { Schedule } from '@/lib/types';
 import { useAppSession } from '@/hooks/use-app-session';
 import { useTechnicianVisibility } from '@/hooks/use-technician-visibility';
@@ -46,7 +47,9 @@ const periodLabels: Record<PeriodMode, string> = {
 const weekdayShortLabels = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sab', 'Dom'];
 const weekdayLongLabels = ['Segunda', 'Terca', 'Quarta', 'Quinta', 'Sexta', 'Sabado', 'Domingo'];
 
-function getStatusLabel(status: Schedule['status']) {
+function getStatusLabel(entry: Schedule) {
+  const status = entry.status;
+  if (isPortoJustifiedDay(entry)) return 'Justificado';
   if (status === 'cancelled') return 'Folga';
   if (status === 'completed') return 'Concluido';
   return 'Escalado';
@@ -435,7 +438,7 @@ export function TechnicianScheduleViewPage() {
 
                           <div className="mt-3">
                             <StatusBadge tone={item.entry ? getStatusTone(item.entry.status) : 'neutral'}>
-                              {item.entry ? getStatusLabel(item.entry.status) : 'Sem escala'}
+                              {item.entry ? getStatusLabel(item.entry) : 'Sem escala'}
                             </StatusBadge>
                           </div>
 
@@ -466,7 +469,7 @@ export function TechnicianScheduleViewPage() {
                     <p className="mt-1 text-sm font-semibold">{formatDate(item.date)}</p>
                     <div className="mt-3">
                       <StatusBadge tone={item.entry ? getStatusTone(item.entry.status) : 'neutral'}>
-                        {item.entry ? getStatusLabel(item.entry.status) : 'Sem escala'}
+                        {item.entry ? getStatusLabel(item.entry) : 'Sem escala'}
                       </StatusBadge>
                     </div>
                     <p className="mt-3 text-sm">
@@ -519,7 +522,7 @@ export function TechnicianScheduleViewPage() {
                       <td className="py-3 pr-4">{item.entry ? item.entry.status === 'cancelled' ? item.entry.notes || 'Folga planejada' : formatTimeRange(item.entry.start_time, item.entry.end_time) : 'Sem registro'}</td>
                       <td className="py-3 pr-4">
                         <StatusBadge tone={item.entry ? getStatusTone(item.entry.status) : 'neutral'}>
-                          {item.entry ? getStatusLabel(item.entry.status) : 'Sem escala'}
+                          {item.entry ? getStatusLabel(item.entry) : 'Sem escala'}
                         </StatusBadge>
                       </td>
                       <td className="py-3 text-muted-foreground">{item.entry?.notes || (item.entry ? '-' : 'Não gravado')}</td>
