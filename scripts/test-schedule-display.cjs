@@ -15,12 +15,20 @@ const { getScheduleDisplayLabel, isPortoJustifiedDay, getPortoReason } = require
 
 const day = (status, notes) => ({ id: '1', technician_id: 't', date: '2026-12-11', start_time: '00:00', end_time: '00:00', status, notes });
 
-test('a Porto unavailability is justified, whatever the reason', () => {
-  for (const reason of ['TREINAMENTO', 'FOLGA · FOLGA', 'indisponibilidade', 'ATESTADO']) {
+test('a Porto unavailability is justified, unless the Porto says FOLGA', () => {
+  for (const reason of ['TREINAMENTO', 'indisponibilidade', 'ATESTADO', 'FOLGADO EM TREINAMENTO']) {
     const entry = day('cancelled', `Importado do Porto: ${reason}`);
     assert.equal(isPortoJustifiedDay(entry), true);
     assert.equal(getScheduleDisplayLabel(entry), 'Justificado');
     assert.equal(getPortoReason(entry), reason);
+  }
+});
+
+test('a Porto reason with the word FOLGA stays "Folga"', () => {
+  for (const reason of ['FOLGA · FOLGA', 'folga', 'Folga compensatória', 'BANCO DE HORAS - FOLGA']) {
+    const entry = day('cancelled', `Importado do Porto: ${reason}`);
+    assert.equal(isPortoJustifiedDay(entry), false, reason);
+    assert.equal(getScheduleDisplayLabel(entry), 'Folga', reason);
   }
 });
 

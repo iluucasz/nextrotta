@@ -84,12 +84,15 @@ export function getStatusTone(status: Schedule['status']): ScheduleTone {
 const PORTO_NOTE_PREFIX = 'Importado do Porto:';
 
 /**
- * A day the Porto import marked unavailable (training, leave, a day off agreed there...): the absence
- * was registered in the Porto, so it reads "Justificado", never "Folga", which looks like the
- * technician just took the day off.
+ * A day the Porto import marked unavailable for a reason other than a day off (training, sick note,
+ * "indisponibilidade"...): the absence was registered in the Porto, so it reads "Justificado". When the
+ * Porto's reason has the word FOLGA, it is a real day off and stays "Folga".
  */
 export function isPortoJustifiedDay(entry: Pick<Schedule, 'status' | 'notes'> | undefined) {
-  return entry?.status === 'cancelled' && String(entry.notes ?? '').startsWith(PORTO_NOTE_PREFIX);
+  if (entry?.status !== 'cancelled') return false;
+  const notes = String(entry.notes ?? '');
+  if (!notes.startsWith(PORTO_NOTE_PREFIX)) return false;
+  return !/\bfolga\b/.test(normalizeText(notes.slice(PORTO_NOTE_PREFIX.length)));
 }
 
 /** "Importado do Porto: TREINAMENTO" → "TREINAMENTO": the reason the Porto gave, for short captions. */
