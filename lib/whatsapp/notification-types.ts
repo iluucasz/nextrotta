@@ -181,7 +181,7 @@ export const NOTIFICATION_DEFINITIONS: Record<NotificationType, NotificationDefi
   },
   justified: {
     label: 'Ausência justificada',
-    description: 'Enviada quando o admin marca um dia do técnico como "Justificou".',
+    description: 'Enviada quando o admin marca um dia do técnico como "Justificado".',
     trigger: 'event',
     defaultTime: '09:00',
     defaultTemplate: 'Olá, {nome}.\n\nSua ausência do dia *{data}* foi registrada como *justificada* no sistema.',
@@ -192,7 +192,7 @@ export const NOTIFICATION_DEFINITIONS: Record<NotificationType, NotificationDefi
     ],
     help: {
       purpose: 'Confirma ao técnico que a ausência dele foi registrada como justificada, e não como falta.',
-      when: 'Na hora em que você marca o dia como "Justificou", em Escala ou no apontamento de horas.',
+      when: 'Na hora em que você marca o dia como "Justificado", em Escala ou no apontamento de horas.',
       recipients: ['O técnico daquele dia.'],
       notes: [
         'Uma mensagem por técnico por dia justificado. Salvar a mesma semana de novo não reenvia.',

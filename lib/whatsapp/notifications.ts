@@ -642,7 +642,7 @@ export async function notifyPayrollClosed(
 }
 
 /**
- * Event: days were saved as "Justificou". The admin re-saves whole weeks at a time, so this gets
+ * Event: days were saved as "Justificado". The admin re-saves whole weeks at a time, so this gets
  * called again for days that were already justified — the dedupe key makes those no-ops.
  */
 export async function notifyJustified(

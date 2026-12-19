@@ -1286,7 +1286,7 @@ function signedHoursLabel(value: number) {
 function detailStatusTone(label: string) {
   if (label === 'Trabalhou' || label === 'Concluído') return 'success' as const;
   if (label === 'Faltou') return 'danger' as const;
-  if (label === 'Folga' || label === 'Folgou' || label === 'Justificou' || label === 'Justificado' || label === 'Serviço cancelado') return 'warning' as const;
+  if (label === 'Folga' || label === 'Folgou' || label === 'Justificado' || label === 'Serviço cancelado') return 'warning' as const;
   if (label === 'Escalado') return 'info' as const;
   return 'neutral' as const;
 }
@@ -1296,7 +1296,7 @@ const ATTENDANCE_OPTIONS: Array<{ value: AttendanceStatus; label: string }> = [
   { value: 'worked', label: 'Trabalhou' },
   { value: 'day_off', label: 'Folgou' },
   { value: 'missed', label: 'Faltou' },
-  { value: 'justified', label: 'Justificou' },
+  { value: 'justified', label: 'Justificado' },
   { value: 'cancelled_service', label: 'Serviço cancelado' },
 ];
 

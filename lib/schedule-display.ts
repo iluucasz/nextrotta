@@ -56,7 +56,7 @@ export function getAttendanceStatusLabel(status: string | undefined) {
   if (status === 'worked') return 'Trabalhou';
   if (status === 'day_off') return 'Folgou';
   if (status === 'missed') return 'Faltou';
-  if (status === 'justified') return 'Justificou';
+  if (status === 'justified') return 'Justificado';
   if (status === 'cancelled_service') return 'Serviço cancelado';
   return 'Sem apontamento';
 }

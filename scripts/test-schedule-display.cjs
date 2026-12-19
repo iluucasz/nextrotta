@@ -34,3 +34,8 @@ test('a day off from the escala itself stays "Folga"; a Porto working day stays 
 test('a manual apontamento wins over the Porto import', () => {
   assert.equal(getScheduleDisplayLabel(day('cancelled', 'Apontamento manual: falta; previsto=08:00-17:00')), 'Faltou');
 });
+
+test('a manual "justificado" and a Porto unavailability share one label', () => {
+  assert.equal(getScheduleDisplayLabel(day('scheduled', 'Apontamento manual: justificado; previsto=08:00-17:00; obs=ATESTADO')), 'Justificado');
+  assert.equal(getScheduleDisplayLabel(day('cancelled', 'Importado do Porto: ATESTADO')), 'Justificado');
+});
