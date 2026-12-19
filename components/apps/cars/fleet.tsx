@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, CarFront, History as HistoryIcon, Pencil, Plus, TriangleAlert } from 'lucide-react';
+import { Bell, CarFront, History as HistoryIcon, Landmark, Pencil, Plus, TriangleAlert } from 'lucide-react';
 import { ModalNotice, SegmentedControl } from '@/components/modal-kit';
 import { Panel } from '@/components/management-ui';
 import { formatPlate, VEHICLE_STATUS_LABELS } from '@/lib/vehicles/rules';
@@ -15,12 +15,13 @@ import { FineDialog, FinesList, useFinesLookup, type FinesData } from './fines';
 import { carName, Dues, FineFlag, type Technician } from './kit';
 import { HistoryTab } from './history-tab';
 import { LookupSummary } from './lookup-panel';
+import { SenatranTab } from './senatran-tab';
 import { StatusHero } from './status';
 import { BigTabs } from './tabs';
 import './cars.css';
 
 type Fleet = { today: string; vehicles: VehicleRow[]; technicians: Technician[] };
-type Tab = 'cars' | 'fines' | 'alerts' | 'history';
+type Tab = 'cars' | 'fines' | 'alerts' | 'history' | 'senatran';
 type View = 'technicians' | 'cars';
 
 /** A button for one car: its plate, its name and its paper dates. */
@@ -63,7 +64,9 @@ export function FleetApp() {
   }, [load]);
   // The bell links straight to the fines (?tab=multas).
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get('tab') === 'multas') setTab('fines');
+    const wanted = new URLSearchParams(window.location.search).get('tab');
+    if (wanted === 'multas') setTab('fines');
+    if (wanted === 'senatran') setTab('senatran');
   }, []);
 
   const lookup = useFinesLookup(load);
@@ -219,6 +222,8 @@ export function FleetApp() {
             { value: 'fines', label: 'Multas', icon: TriangleAlert, badge: fines?.summary.open ?? 0, urgent: Boolean(fines?.summary.urgent) },
             { value: 'alerts', label: 'Avisos', icon: Bell, badge: problems.length, urgent: problems.some((problem) => problem.tone === 'danger') },
             { value: 'history', label: 'Histórico', icon: HistoryIcon },
+            // The Senatran search uses the same feature as the weekly lookup: only a company the owner granted it to sees the tab.
+            ...(lookupEnabled ? [{ value: 'senatran' as const, label: 'Senatran', icon: Landmark }] : []),
           ]}
         />
       </div>
@@ -228,6 +233,14 @@ export function FleetApp() {
 
       {!ready ? (
         error ? null : <p className="cr-muted">Carregando…</p>
+      ) : tab === 'senatran' ? (
+        <SenatranTab
+          onChanged={load}
+          onOpenFine={(fineId) => {
+            setTab('fines');
+            setFineDialog({ fineId });
+          }}
+        />
       ) : tab === 'alerts' ? (
         <AlertsTab problems={problems} onAction={act} />
       ) : tab === 'history' ? (

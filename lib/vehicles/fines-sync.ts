@@ -169,7 +169,8 @@ export async function getLookupRun(organizationId: string, runId: string): Promi
 
 // ---------------------------------------------------------------------------------------------------------------------- lookup
 
-async function history(organizationId: string, vehicleId: string) {
+/** Who had the car and when: the driver of a fine is suggested from it. */
+export async function history(organizationId: string, vehicleId: string) {
   const rows = await sql`
     SELECT technician_id, assigned_at, released_at FROM vehicle_assignments
     WHERE vehicle_id = ${vehicleId} AND organization_id = ${organizationId}

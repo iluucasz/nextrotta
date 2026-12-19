@@ -26,6 +26,10 @@ export const BACKUP_EXCLUDED = [
   'part_imports',
   // The log of the fines lookups through the paid provider: a record of what was asked and when, never rolled back with a restore.
   'fines_lookup_runs',
+  // The links a company left behind: kept so an old link still leads to it and is never given to another company; never rolled back.
+  'organization_slug_history',
+  // The company's digital certificate is a secret (a backup file can be downloaded by the admin), and the Senatran searches are a log of what was asked.
+  'senatran_certificates', 'senatran_runs',
   // Left over from an earlier version (a switch the company no longer has); nothing reads it. To be dropped by a migration once the code that stopped reading it is live.
   'fines_lookup_settings',
   // Legal evidence: what was accepted and what was asked must never roll back with a restore.

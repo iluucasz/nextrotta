@@ -34,7 +34,8 @@ export type FineRow = {
   notes: string | null;
   stage: FineStage;
   /** Typed by the admin, or found by the weekly lookup. */
-  source: 'manual' | 'auto';
+  /** Typed by the admin, found by the weekly lookup (Detran/PRF), or found on the Senatran. */
+  source: 'manual' | 'auto' | 'senatran';
   createdAt: string;
 };
 
@@ -70,7 +71,7 @@ function toRow(row: Record<string, unknown>): FineRow {
     driverNote: (row.driver_note as string | null) ?? null,
     notes: (row.notes as string | null) ?? null,
     stage: fineStage(base),
-    source: row.source === 'auto' ? 'auto' : 'manual',
+    source: row.source === 'auto' || row.source === 'senatran' ? row.source : 'manual',
     createdAt: new Date(row.created_at as string).toISOString(),
     ...base,
   };

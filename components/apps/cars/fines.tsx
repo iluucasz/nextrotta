@@ -570,7 +570,7 @@ export function FinesList({ data, cars, technicians, onOpen }: { data: FinesData
                   <td>
                     <div className="cr-fine-what">
                       {fine.description}
-                      {fine.source === 'auto' ? <span className="cr-auto-tag">Automática</span> : null}
+                      {fine.source === 'auto' ? <span className="cr-auto-tag">Automática</span> : fine.source === 'senatran' ? <span className="cr-auto-tag">Senatran</span> : null}
                     </div>
                     <div className="cr-muted">{brDateTime(fine.infractionAt)}</div>
                   </td>

@@ -1064,3 +1064,121 @@
   align-items: center;
   gap: 4px 10px;
 }
+
+/* the Senatran tab */
+.mg-dashboard .cr-sn-main {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  min-width: 0;
+}
+.mg-dashboard .cr-sn-form {
+  display: grid;
+  gap: 12px;
+}
+.mg-dashboard .cr-sn-file {
+  padding-top: 7px;
+  font-size: 14px;
+}
+.mg-dashboard .cr-sn-consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.mg-dashboard .cr-sn-consent input {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+}
+.mg-dashboard .cr-sn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.mg-dashboard .cr-sn-actions .cr-remove {
+  margin-right: 0;
+}
+.mg-dashboard .cr-sn-when {
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+.mg-dashboard .cr-sn-match {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.mg-dashboard .cr-sn-match.is-present {
+  background: #ecfdf5;
+  color: #047857;
+}
+.mg-dashboard .cr-sn-match.is-missing,
+.mg-dashboard .cr-sn-match.is-renavam_missing {
+  background: #fef3c7;
+  color: #b45309;
+}
+.mg-dashboard .cr-sn-match.is-renavam_differs {
+  background: #ffe4e8;
+  color: #be123c;
+}
+.mg-dashboard .cr-sn-runs {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.mg-dashboard .cr-sn-runs li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mg-dashboard .cr-sn-runs li:last-child {
+  border-bottom: 0;
+}
+.mg-dashboard .cr-sn-run-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.mg-dashboard .cr-sn-run-head .cr-run-status {
+  margin-left: auto;
+}
+.cr-sn-wait {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cr-sn-barcode {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  margin-top: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--secondary);
+}
+.cr-sn-barcode code {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.mg-dashboard .cr-sn-fines td:nth-child(2) {
+  min-width: 230px;
+}
+.mg-dashboard .cr-sn-fines td .cr-muted,
+.mg-dashboard .cr-sn-cars td .cr-muted {
+  margin-top: 2px;
+  font-size: 13px;
+}
+.mg-dashboard .cr-sn-fines th:nth-child(4),
+.mg-dashboard .cr-sn-cars th:nth-child(4) {
+  text-align: left;
+}
